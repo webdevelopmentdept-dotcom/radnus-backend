@@ -26,6 +26,17 @@ const normPerms = (p = {}) => ({
   leave_approval: p.leave_approval !== false,
 });
 
+// keep only valid entries of people who are really in the team
+const cleanLevels = (levels, memberIds) => {
+  const ok = new Set(memberIds.map(String));
+  const map = new Map();
+  (Array.isArray(levels) ? levels : []).forEach(l => {
+    const id = String(l?.member_id || '');
+    if (ok.has(id) && ['senior', 'junior'].includes(l?.level)) map.set(id, l.level);
+  });
+  return map;
+};
+
 // If a leader loses leave-approval (or a member / the whole team is removed),
 // leave requests still waiting at the Team Lead stage go straight to HR so they never get stuck.
 async function forwardPendingToHr(leaderId, memberIds) {
@@ -248,7 +259,13 @@ router.post('/', auth, hrOnly, async (req, res) => {
     if (conflicts.length) {
       return res.status(409).json({ success: false, message: 'Some members are already under another leader' });
     }
-    const doc = await KpiLeaderMapping.create({ leader_id, member_ids, permissions });
+       const levelMap = cleanLevels(req.body.member_levels, member_ids);
+    const unmarked = member_ids.filter(id => !levelMap.has(String(id)));
+    if (unmarked.length) {
+      return res.status(400).json({ success: false, message: 'Mark every team member as Senior or Junior' });
+    }
+    const member_levels = member_ids.map(id => ({ member_id: id, level: levelMap.get(String(id)) }));
+    const doc = await KpiLeaderMapping.create({ leader_id, member_ids, permissions, member_levels });
     await notifyTeam({ leaderId: leader_id, memberIds: member_ids, teamSize: member_ids.length, notifyLeader: true });
     res.json({ success: true, data: doc });
   } catch (err) {
@@ -283,7 +300,18 @@ router.put('/:id', auth, hrOnly, async (req, res) => {
     const removed = oldIds.filter(id => !member_ids.includes(id));
     const added   = member_ids.filter(id => !oldIds.includes(id));
 
+    // Levels: old levels are kept; newly added members MUST be marked (old unmarked members may stay unmarked)
+    const levelMap = new Map((m.member_levels || []).map(l => [String(l.member_id), l.level]));
+    cleanLevels(req.body.member_levels, member_ids).forEach((lv, id) => levelMap.set(id, lv));
+    const needMark = added.filter(id => !levelMap.has(String(id)));
+    if (needMark.length) {
+      return res.status(400).json({ success: false, message: 'Mark every newly added member as Senior or Junior' });
+    }
+
     m.member_ids = member_ids;
+    m.member_levels = member_ids
+      .filter(id => levelMap.has(String(id)))
+      .map(id => ({ member_id: id, level: levelMap.get(String(id)) }));
     m.permissions = permissions;
     await m.save();
 

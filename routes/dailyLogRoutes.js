@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const { isDateInPeriod, isPeriodOpen, GRACE_DAYS } = require('../helpers/kpiPeriodRules');
 const auth = require("../middleware/auth");  
 const hrOnly = require("../middleware/hrOnly");
+const { triggerForMember } = require('../helpers/tlIncentiveEvaluator');
 router.use(auth); 
 router.post('/', async (req, res) => {
   try {
@@ -53,6 +54,7 @@ router.post('/', async (req, res) => {
       extra_fields: extra_fields || {}
     });
     await log.save();
+    triggerForMember(log.employee_id, log.period);
 
     res.status(201).json({ success: true, data: log });
   } catch (err) {
@@ -124,6 +126,7 @@ router.delete('/:id', async (req, res) => {
         deletedNote: log.note,
       },
     });
+        triggerForMember(log.employee_id, log.period);
     res.json({ success: true, message: 'Log deleted' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -167,6 +170,7 @@ router.put('/:id', async (req, res) => {
       { new: true }
     );
 
+      triggerForMember(log.employee_id, log.period);
     res.json({ success: true, data: updated });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
