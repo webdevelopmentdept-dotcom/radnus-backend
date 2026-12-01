@@ -9,6 +9,15 @@ const kpiLeaderMappingSchema = new mongoose.Schema({
     kpi_view:       { type: Boolean, default: true },
     leave_approval: { type: Boolean, default: true },
   },
+
+   // Team Lead incentive: Senior / Junior level of each member (HR marks it on the Team Leaders page).
+  // A member with no entry here is "unmarked" and does NOT earn the leader any incentive.
+  member_levels: [{
+    _id: false,
+    member_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true },
+    level:     { type: String, enum: ['senior', 'junior'], required: true },
+  }],
+
   // Life Growth: when true, members of this team may share a goal with this leader.
   // Default FALSE (private by default). Kept outside `permissions` on purpose, so the
   // existing HR team-edit code (which rewrites `permissions`) can never overwrite it.

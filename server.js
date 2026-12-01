@@ -236,6 +236,7 @@ app.use("/api/hr", hrRejectedRoutes);
 app.use('/api/kpi-templates', kpiTemplateRoutes);
 app.use('/api/kpi-assignments', kpiAssignmentRoutes);
 app.use('/api/kpi-leader', require('./routes/kpiLeaderRoutes'));
+app.use('/api/tl-incentive', require('./routes/tlIncentiveRoutes'));
 app.use('/api/self-assessment', selfAssessmentRoutes);
 app.use('/api/performance-reviews', performanceReviewRoutes);
 app.use('/api/daily-logs', dailyLogRoutes);
@@ -284,4 +285,5 @@ const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
   require("./jobs/workJobs").start();
+  require("./jobs/tlIncentiveJob").start();
 });
