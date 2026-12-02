@@ -13,8 +13,8 @@ const app = express();
 //   res.setHeader('Access-Control-Allow-Origin', '*');
 //   next();
 // });
-app.use(express.json({ limit: '100mb' }));
-app.use(express.urlencoded({ limit: '100mb', extended: true }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ limit: '10mb', extended: true }));
 // ✅ Trust Render proxy
 app.set('trust proxy', true);
 
@@ -23,8 +23,8 @@ app.set('trust proxy', true);
 -------------------------------------------------- */
 
 // Parse JSON + Form Data
-app.use(express.json({ limit: '50mb' }));
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+// app.use(express.json({ limit: '50mb' }));
+// app.use(express.urlencoded({ limit: '50mb', extended: true }));
 // Static Uploads Folder (Important for partner documents)
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
@@ -136,6 +136,7 @@ const loanProcessRoutes = require('./routes/loanprocessRoutes')
    REGISTER ROUTES
 -------------------------------------------------- */
 app.use("/api/hr/last-actions", require("./routes/hrLastActionRoutes"));
+app.use("/api/complaints", require("./routes/complaintRoutes"));
 app.use("/api/export-excel", excelExportDailyLog);
 app.use('/api/kpi-monthly-versions', kpiMonthlyVersionsRouter);
 app.use("/api/partners", partnerRoutes);
@@ -286,4 +287,5 @@ app.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
   require("./jobs/workJobs").start();
   require("./jobs/tlIncentiveJob").start();
+    require("./jobs/complaintJobs").start();
 });

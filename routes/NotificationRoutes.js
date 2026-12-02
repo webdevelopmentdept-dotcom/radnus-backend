@@ -42,6 +42,24 @@ router.post("/push/subscribe", async (req, res) => {
       }
     }
 
+     // 🔒 Caller must prove who they are: no more subscribing a device to someone else's id
+    let who;
+    try {
+      const tk = req.headers.authorization?.split(" ")[1] || req.body.token;
+      who = jwt.verify(tk, process.env.JWT_SECRET);
+    } catch (e) {
+      return res.status(401).json({ success: false, message: "UNAUTHORIZED" });
+    }
+    if (recipient_role === "employee" && (who.role || String(who.id) !== String(recipient_id))) {
+      return res.status(403).json({ success: false, message: "FORBIDDEN" });
+    }
+    if (recipient_role === "hr" && who.role !== "hr") {
+      return res.status(403).json({ success: false, message: "FORBIDDEN" });
+    }
+    if (recipient_role === "admin" && who.role !== "admin") {
+      return res.status(403).json({ success: false, message: "FORBIDDEN" });
+    }
+
     // same browser + same identity = one record (a browser can hold an HR AND an employee identity)
     await PushSubscription.findOneAndUpdate(
       { endpoint: subscription.endpoint, recipient_id: String(recipient_id), recipient_role },
@@ -59,13 +77,14 @@ router.post("/push/subscribe", async (req, res) => {
 
 // POST /api/notifications/push/unsubscribe
 // Body: { endpoint, recipient_id, recipient_role } — removes ONLY that identity on that device
-router.post("/push/unsubscribe", async (req, res) => {
+router.post("/push/unsubscribe", auth, async (req, res) => {
   try {
     const { endpoint, recipient_id, recipient_role } = req.body;
     if (!endpoint) return res.status(400).json({ success: false, message: "endpoint required" });
 
     const filter = { endpoint };
-    if (recipient_id) filter.recipient_id = String(recipient_id);
+       if (!req.user.role) filter.recipient_id = String(req.user.id); // employees can remove only their own
+    else if (recipient_id) filter.recipient_id = String(recipient_id);
     if (recipient_role) filter.recipient_role = recipient_role;
 
     await PushSubscription.deleteMany(filter);
@@ -253,9 +272,87 @@ await Notification.create({
 // EMPLOYEE ROUTES — BELOW (after HR routes)
 // ══════════════════════════════════════════
 
-// GET /api/notifications/:recipientId
-router.get("/:recipientId", async (req, res) => {
+// // GET /api/notifications/:recipientId
+// router.get("/:recipientId", async (req, res) => {
+//   try {
+//     const notifications = await Notification.find({
+//       recipient_id:   req.params.recipientId,
+//       recipient_role: "employee"
+//     }).sort({ createdAt: -1 }).limit(50);
+//     const unreadCount = notifications.filter(n => !n.isRead).length;
+//     res.json({ success: true, data: notifications, unreadCount });
+//   } catch (err) {
+//     res.status(500).json({ success: false, message: err.message });
+//   }
+// });
+
+// // PUT /api/notifications/:id/read
+// router.put("/:id/read", async (req, res) => {
+//   try {
+//     await Notification.findByIdAndUpdate(req.params.id, { isRead: true });
+//     res.json({ success: true });
+//   } catch (err) {
+//     res.status(500).json({ success: false, message: err.message });
+//   }
+// });
+
+// // PUT /api/notifications/mark-all-read/:recipientId
+// router.put("/mark-all-read/:recipientId", async (req, res) => {
+//   try {
+//     await Notification.updateMany(
+//       { recipient_id: req.params.recipientId, recipient_role: "employee", isRead: false },
+//       { isRead: true }
+//     );
+//     res.json({ success: true });
+//   } catch (err) {
+//     res.status(500).json({ success: false, message: err.message });
+//   }
+// });
+
+// // DELETE /api/notifications/:id
+// router.delete("/:id", async (req, res) => {
+//   try {
+//     await Notification.findByIdAndDelete(req.params.id);
+//     res.json({ success: true });
+//   } catch (err) {
+//     res.status(500).json({ success: false, message: err.message });
+//   }
+// });
+
+// // POST /api/notifications — create new notification
+// router.post("/", async (req, res) => {
+//   try {
+//     const { recipient_id, recipient_role, type, title, message, link } = req.body;
+//     const notification = await Notification.create({
+//       recipient_id,
+//       recipient_role,
+//       type,
+//       title,
+//       message,
+//       link: link || "",
+//       isRead: false
+//     });
+//     res.json({ success: true, data: notification });
+//   } catch (err) {
+//     res.status(500).json({ success: false, message: err.message });
+//   }
+// });
+
+// GET /api/notifications/:recipientId   (employee: own only)
+const OID = /^[a-f0-9]{24}$/i;
+const isSelf = (req, id) => !req.user.role && String(req.user.id) === String(id);
+
+// can this logged-in user read / modify this notification?
+const owns = (u, n) =>
+  (u.role === "admin" && n.recipient_role === "admin") ||
+  (u.role === "hr" && n.recipient_role === "hr") ||
+  (!u.role && n.recipient_role === "employee" && String(n.recipient_id) === String(u.id));
+
+router.get("/:recipientId", auth, async (req, res) => {
   try {
+    if (!isSelf(req, req.params.recipientId)) {
+      return res.status(403).json({ success: false, message: "FORBIDDEN" });
+    }
     const notifications = await Notification.find({
       recipient_id:   req.params.recipientId,
       recipient_role: "employee"
@@ -267,19 +364,26 @@ router.get("/:recipientId", async (req, res) => {
   }
 });
 
-// PUT /api/notifications/:id/read
-router.put("/:id/read", async (req, res) => {
+// PUT /api/notifications/:id/read   (employee / hr / admin: own only)
+router.put("/:id/read", auth, async (req, res) => {
   try {
-    await Notification.findByIdAndUpdate(req.params.id, { isRead: true });
+    if (!OID.test(req.params.id)) return res.status(404).json({ success: false, message: "Not found" });
+    const n = await Notification.findById(req.params.id).select("recipient_id recipient_role").lean();
+    if (!n) return res.status(404).json({ success: false, message: "Not found" });
+    if (!owns(req.user, n)) return res.status(403).json({ success: false, message: "FORBIDDEN" });
+    await Notification.updateOne({ _id: n._id }, { isRead: true });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
 });
 
-// PUT /api/notifications/mark-all-read/:recipientId
-router.put("/mark-all-read/:recipientId", async (req, res) => {
+// PUT /api/notifications/mark-all-read/:recipientId   (employee: own only)
+router.put("/mark-all-read/:recipientId", auth, async (req, res) => {
   try {
+    if (!isSelf(req, req.params.recipientId)) {
+      return res.status(403).json({ success: false, message: "FORBIDDEN" });
+    }
     await Notification.updateMany(
       { recipient_id: req.params.recipientId, recipient_role: "employee", isRead: false },
       { isRead: true }
@@ -290,18 +394,22 @@ router.put("/mark-all-read/:recipientId", async (req, res) => {
   }
 });
 
-// DELETE /api/notifications/:id
-router.delete("/:id", async (req, res) => {
+// DELETE /api/notifications/:id   (own only)
+router.delete("/:id", auth, async (req, res) => {
   try {
-    await Notification.findByIdAndDelete(req.params.id);
+    if (!OID.test(req.params.id)) return res.status(404).json({ success: false, message: "Not found" });
+    const n = await Notification.findById(req.params.id).select("recipient_id recipient_role").lean();
+    if (!n) return res.status(404).json({ success: false, message: "Not found" });
+    if (!owns(req.user, n)) return res.status(403).json({ success: false, message: "FORBIDDEN" });
+    await Notification.deleteOne({ _id: n._id });
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
 });
 
-// POST /api/notifications — create new notification
-router.post("/", async (req, res) => {
+// POST /api/notifications — admin only (frontend does not use this route; it was an open spam/forgery hole)
+router.post("/", auth, adminOnly, async (req, res) => {
   try {
     const { recipient_id, recipient_role, type, title, message, link } = req.body;
     const notification = await Notification.create({

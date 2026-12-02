@@ -12,6 +12,7 @@ const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const SKIP = [
     /^\/api\/notifications/i,
     /^\/api\/push/i,
+    /^\/api\/complaints/i,
     /^\/api\/admin\/hr-activity/i,
     /\/(login|logout)$/i,
 ];
