@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const kpiLeaderMappingSchema = new mongoose.Schema({
   leader_id:  { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true },
   member_ids: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Employee' }],
+    teamName:   { type: String, trim: true, maxlength: 60, default: '' },
   isActive:   { type: Boolean, default: true },
   // What this team leader can do for the team. Missing field on old docs = both allowed.
   permissions: {
@@ -25,9 +26,9 @@ const kpiLeaderMappingSchema = new mongoose.Schema({
   created_by: { type: String, default: 'hr' },
 }, { timestamps: true });
 
-// One active mapping per leader
+// One leader can lead several teams, but not two active teams with the same name
 kpiLeaderMappingSchema.index(
-  { leader_id: 1 },
+  { leader_id: 1, teamName: 1 },
   { unique: true, partialFilterExpression: { isActive: true } }
 );
 
