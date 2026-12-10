@@ -199,6 +199,9 @@ app.use("/api/hr", employeeAuth);
 app.use("/api/hr/activation", require("./routes/hrActivationRoutes"));
 app.use("/api/admin/hr-staff", require("./routes/adminHrStaffRoutes"));
 app.use("/api/admin/hr-activity", require("./routes/adminHrActivityRoutes"));
+
+app.use("/api/admin/telecaller-report", require("./routes/adminTelecallerReportRoutes"));
+app.use("/api/team-telecaller-report", require("./routes/teamTelecallerReportRoutes"));
 app.use("/api/admin", require("./routes/adminPendingRoutes"));
 app.use('/api/wellness', wellnessRoutes);
 app.use('/api/wellnesshr', require('./routes/wellnesshr'));
