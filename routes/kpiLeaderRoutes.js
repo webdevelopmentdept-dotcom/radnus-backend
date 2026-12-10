@@ -22,7 +22,7 @@ async function findConflicts(memberIds, ignoreId) {
 
 // permissions: missing / undefined = allowed (so old mappings keep working)
 const normPerms = (p = {}) => ({
-  kpi_view:       p.kpi_view !== false,
+  kpi_view: p.kpi_view !== false,
   leave_approval: p.leave_approval !== false,
 });
 
@@ -59,22 +59,22 @@ async function notifyTeam({ leaderId, memberIds, teamSize, notifyLeader }) {
     const leaderName = leader?.name || 'Your Team Lead';
     if (notifyLeader) {
       await createNotification({
-        recipient_id:   String(leaderId),
+        recipient_id: String(leaderId),
         recipient_role: 'employee',
-        type:           'team_assigned',
-        title:          'You are now a Team Lead 👥',
-        message:        `You are now Team Lead of ${teamSize} member${teamSize === 1 ? '' : 's'}.`,
-        link:           '/employee/dashboard',
+        type: 'team_assigned',
+        title: 'You are now a Team Lead 👥',
+        message: `You are now Team Lead of ${teamSize} member${teamSize === 1 ? '' : 's'}.`,
+        link: '/employee/dashboard',
       });
     }
     for (const id of memberIds) {
       await createNotification({
-        recipient_id:   String(id),
+        recipient_id: String(id),
         recipient_role: 'employee',
-        type:           'team_assigned',
-        title:          'Your Team Lead 👥',
-        message:        `${leaderName} is now your Team Lead.`,
-        link:           '/employee/dashboard',
+        type: 'team_assigned',
+        title: 'Your Team Lead 👥',
+        message: `${leaderName} is now your Team Lead.`,
+        link: '/employee/dashboard',
       });
     }
   } catch (e) {
@@ -87,13 +87,16 @@ async function notifyTeam({ leaderId, memberIds, teamSize, notifyLeader }) {
 // GET /api/kpi-leader/me  -> sidebar: show "My Team KPI" menu?
 router.get('/me', auth, async (req, res) => {
   try {
-    const m = await KpiLeaderMapping.findOne({ leader_id: req.user.id, isActive: true });
+    // a leader can have more than one team -> merge them
+    const ms = await KpiLeaderMapping.find({ leader_id: req.user.id, isActive: true });
+    const memberSet = new Set(ms.flatMap(x => x.member_ids.map(String)));
     res.json({
       success: true,
-      isLeader: !!m,
-      kpiAccess:   !!m && m.permissions?.kpi_view !== false,
-      leaveAccess: !!m && m.permissions?.leave_approval !== false,
-      teamSize: m ? m.member_ids.length : 0,
+      isLeader: ms.length > 0,
+      kpiAccess: ms.some(x => x.permissions?.kpi_view !== false),
+      leaveAccess: ms.some(x => x.permissions?.leave_approval !== false),
+      teamSize: memberSet.size,
+      teamName: ms.map(x => x.teamName).filter(Boolean).join(', '),
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -103,13 +106,18 @@ router.get('/me', auth, async (req, res) => {
 // GET /api/kpi-leader/my-team  -> dashboard "My Team" card (leader only)
 router.get('/my-team', auth, async (req, res) => {
   try {
-    const m = await KpiLeaderMapping.findOne({ leader_id: req.user.id, isActive: true })
+    const ms = await KpiLeaderMapping.find({ leader_id: req.user.id, isActive: true })
       .populate('member_ids', 'name designation department profileImage status exitType accessDeactivated');
-    if (!m) return res.json({ success: true, isLeader: false });
+    if (!ms.length) return res.json({ success: true, isLeader: false });
 
-    const members = m.member_ids.filter(e =>
-      String(e._id) !== String(req.user.id) && !e.exitType && !e.accessDeactivated
-    );
+    // one leader can have several teams -> merge members (a member is in only one team)
+    const isActiveMember = e => e && String(e._id) !== String(req.user.id) && !e.exitType && !e.accessDeactivated;
+    const seen = new Set();
+    const members = ms.flatMap(x => x.member_ids).filter(e => {
+      if (!isActiveMember(e) || seen.has(String(e._id))) return false;
+      seen.add(String(e._id));
+      return true;
+    });
     const pendingLeaveCount = await LeaveRequest.countDocuments({
       tl_approver_id: req.user.id, current_stage: 'team_lead', status: 'pending',
     });
@@ -117,10 +125,16 @@ router.get('/my-team', auth, async (req, res) => {
     res.json({
       success: true,
       isLeader: true,
+      teamName: ms.map(x => x.teamName).filter(Boolean).join(', '),
+      teams: ms.map(x => ({
+        _id: x._id,
+        teamName: x.teamName || '',
+        size: x.member_ids.filter(isActiveMember).length,
+      })),
       teamSize: members.length,
       permissions: {
-        kpi_view:       m.permissions?.kpi_view !== false,
-        leave_approval: m.permissions?.leave_approval !== false,
+        kpi_view: ms.some(x => x.permissions?.kpi_view !== false),
+        leave_approval: ms.some(x => x.permissions?.leave_approval !== false),
       },
       members: members.map(e => ({
         _id: e._id, name: e.name, designation: e.designation,
@@ -143,6 +157,7 @@ router.get('/my-leader', auth, async (req, res) => {
       success: true,
       hasLeader: true,
       leader: m.leader_id,
+      teamName: m.teamName || '',
       leaveApproval: m.permissions?.leave_approval !== false,
     });
   } catch (err) {
@@ -153,15 +168,22 @@ router.get('/my-leader', auth, async (req, res) => {
 // GET /api/kpi-leader/team-assignments?employeeId=optional
 router.get('/team-assignments', auth, async (req, res) => {
   try {
-    const m = await KpiLeaderMapping.findOne({ leader_id: req.user.id, isActive: true })
+    const all = await KpiLeaderMapping.find({ leader_id: req.user.id, isActive: true })
       .populate('member_ids', 'name email department designation');
-    if (!m) return res.status(403).json({ success: false, message: 'Not a team leader' });
-    if (m.permissions?.kpi_view === false) {
+    if (!all.length) return res.status(403).json({ success: false, message: 'Not a team leader' });
+    // only teams where KPI view is enabled
+    const ms = all.filter(x => x.permissions?.kpi_view !== false);
+    if (!ms.length) {
       return res.status(403).json({ success: false, message: 'KPI access is not enabled for your team' });
     }
 
-    // leader's own KPI is excluded
-    const members = m.member_ids.filter(e => String(e._id) !== String(req.user.id));
+    // leader's own KPI is excluded; members of all KPI-enabled teams are merged
+    const seen = new Set();
+    const members = ms.flatMap(x => x.member_ids).filter(e => {
+      if (!e || String(e._id) === String(req.user.id) || seen.has(String(e._id))) return false;
+      seen.add(String(e._id));
+      return true;
+    });
     let ids = members.map(e => String(e._id));
 
     if (req.query.employeeId) {
@@ -187,9 +209,10 @@ router.get('/team-assignments', auth, async (req, res) => {
 // -> daily logs of one team member's KPI assignment (view only, leader's team members only)
 router.get('/team-logs/:assignmentId', auth, async (req, res) => {
   try {
-    const m = await KpiLeaderMapping.findOne({ leader_id: req.user.id, isActive: true });
-    if (!m) return res.status(403).json({ success: false, message: 'Not a team leader' });
-    if (m.permissions?.kpi_view === false) {
+    const all = await KpiLeaderMapping.find({ leader_id: req.user.id, isActive: true });
+    if (!all.length) return res.status(403).json({ success: false, message: 'Not a team leader' });
+    const ms = all.filter(x => x.permissions?.kpi_view !== false);
+    if (!ms.length) {
       return res.status(403).json({ success: false, message: 'KPI access is not enabled for your team' });
     }
 
@@ -197,7 +220,7 @@ router.get('/team-logs/:assignmentId', auth, async (req, res) => {
     if (!a) return res.status(404).json({ success: false, message: 'Assignment not found' });
 
     const empId = String(a.employee_id);
-    const isMember = m.member_ids.map(String).includes(empId) && empId !== String(req.user.id);
+    const isMember = ms.some(x => x.member_ids.map(String).includes(empId)) && empId !== String(req.user.id);
     if (!isMember) return res.status(403).json({ success: false, message: 'Not your team member' });
 
     const logs = await DailyLog.find({ employee_id: a.employee_id, assignment_id: a._id })
@@ -246,26 +269,34 @@ router.post('/', auth, hrOnly, async (req, res) => {
     const { leader_id } = req.body;
     const member_ids = [...new Set(req.body.member_ids || [])].filter(id => id !== leader_id);
     const permissions = normPerms(req.body.permissions);
+    const teamName = String(req.body.teamName || '').trim();
+    if (!teamName) {
+      return res.status(400).json({ success: false, message: 'Team name required' });
+    }
+    if (teamName.length > 60) {
+      return res.status(400).json({ success: false, message: 'Team name must be 60 characters or less' });
+    }
     if (!leader_id || !member_ids.length) {
       return res.status(400).json({ success: false, message: 'Leader and at least 1 member required' });
     }
     if (!permissions.kpi_view && !permissions.leave_approval) {
       return res.status(400).json({ success: false, message: 'Select at least one access (KPI view / Leave approval)' });
     }
-    if (await KpiLeaderMapping.findOne({ leader_id, isActive: true })) {
-      return res.status(409).json({ success: false, message: 'This leader already has a team. Use Edit.' });
+       // a leader may have several teams, but each team name must be different
+    if (await KpiLeaderMapping.findOne({ leader_id, isActive: true, teamName })) {
+      return res.status(409).json({ success: false, message: 'This leader already has a team with this name. Use a different name or Edit.' });
     }
     const conflicts = await findConflicts(member_ids);
     if (conflicts.length) {
       return res.status(409).json({ success: false, message: 'Some members are already under another leader' });
     }
-       const levelMap = cleanLevels(req.body.member_levels, member_ids);
+    const levelMap = cleanLevels(req.body.member_levels, member_ids);
     const unmarked = member_ids.filter(id => !levelMap.has(String(id)));
     if (unmarked.length) {
       return res.status(400).json({ success: false, message: 'Mark every team member as Senior or Junior' });
     }
     const member_levels = member_ids.map(id => ({ member_id: id, level: levelMap.get(String(id)) }));
-    const doc = await KpiLeaderMapping.create({ leader_id, member_ids, permissions, member_levels });
+    const doc = await KpiLeaderMapping.create({ leader_id, teamName, member_ids, permissions, member_levels });
     await notifyTeam({ leaderId: leader_id, memberIds: member_ids, teamSize: member_ids.length, notifyLeader: true });
     res.json({ success: true, data: doc });
   } catch (err) {
@@ -278,6 +309,19 @@ router.put('/:id', auth, hrOnly, async (req, res) => {
   try {
     const m = await KpiLeaderMapping.findById(req.params.id);
     if (!m) return res.status(404).json({ success: false, message: 'Not found' });
+
+    // teamName optional on edit (old teams have none); if sent, must not be blank
+    let teamName = m.teamName || '';
+    if (req.body.teamName !== undefined) {
+      teamName = String(req.body.teamName || '').trim();
+      if (!teamName) return res.status(400).json({ success: false, message: 'Team name required' });
+      if (teamName.length > 60) return res.status(400).json({ success: false, message: 'Team name must be 60 characters or less' });
+    }
+
+        if (teamName && teamName !== (m.teamName || '')) {
+      const same = await KpiLeaderMapping.findOne({ leader_id: m.leader_id, isActive: true, teamName, _id: { $ne: m._id } });
+      if (same) return res.status(409).json({ success: false, message: 'This leader already has another team with this name' });
+    }
 
     const member_ids = [...new Set(req.body.member_ids || [])].filter(id => id !== String(m.leader_id));
     if (!member_ids.length) {
@@ -296,9 +340,9 @@ router.put('/:id', auth, hrOnly, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Select at least one access (KPI view / Leave approval)' });
     }
 
-    const oldIds  = m.member_ids.map(String);
+    const oldIds = m.member_ids.map(String);
     const removed = oldIds.filter(id => !member_ids.includes(id));
-    const added   = member_ids.filter(id => !oldIds.includes(id));
+    const added = member_ids.filter(id => !oldIds.includes(id));
 
     // Levels: old levels are kept; newly added members MUST be marked (old unmarked members may stay unmarked)
     const levelMap = new Map((m.member_levels || []).map(l => [String(l.member_id), l.level]));
@@ -308,6 +352,7 @@ router.put('/:id', auth, hrOnly, async (req, res) => {
       return res.status(400).json({ success: false, message: 'Mark every newly added member as Senior or Junior' });
     }
 
+    m.teamName = teamName;
     m.member_ids = member_ids;
     m.member_levels = member_ids
       .filter(id => levelMap.has(String(id)))
@@ -315,7 +360,7 @@ router.put('/:id', auth, hrOnly, async (req, res) => {
     m.permissions = permissions;
     await m.save();
 
-    if (wasLeave && !permissions.leave_approval) await forwardPendingToHr(m.leader_id);
+    if (wasLeave && !permissions.leave_approval) await forwardPendingToHr(m.leader_id, oldIds);   // only THIS team's members
     else if (removed.length) await forwardPendingToHr(m.leader_id, removed);
 
     if (added.length) {
@@ -332,7 +377,7 @@ router.put('/:id', auth, hrOnly, async (req, res) => {
 router.delete('/:id', auth, hrOnly, async (req, res) => {
   try {
     const m = await KpiLeaderMapping.findByIdAndUpdate(req.params.id, { isActive: false });
-    if (m) await forwardPendingToHr(m.leader_id);
+    if (m) await forwardPendingToHr(m.leader_id, m.member_ids);   // only THIS team's members
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

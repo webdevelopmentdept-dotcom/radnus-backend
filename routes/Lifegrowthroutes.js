@@ -497,9 +497,9 @@ async function sharedGoalList(req, shares, auditAction, actorRole) {
 
 // Team Lead: goals employees of MY team chose to share with me
 router.get('/team/shared-goals', employeeOnly, h(async (req, res) => {
-  const m = await KpiLeaderMapping.findOne({ leader_id: req.user.id, isActive: true });
-  if (!m) return res.json({ success: true, data: [] });
-  const members = new Set(m.member_ids.map(String));
+    const ms = await KpiLeaderMapping.find({ leader_id: req.user.id, isActive: true });
+  if (!ms.length) return res.json({ success: true, data: [] });
+  const members = new Set(ms.flatMap((x) => x.member_ids.map(String)));
   members.delete(String(req.user.id));
   const shares = await LifeGoalShare.find({ grantee_id: req.user.id, grantee_type: { $ne: 'hr' }, active: true });
   const mine = shares.filter((sh) => members.has(String(sh.employee_id))); // still in my team

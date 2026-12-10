@@ -34,10 +34,9 @@ const employeeOnly = (req, res, next) =>
 async function canAssign(req, res, next) {
     try {
         if (isHr(req)) { req.assignScope = { all: true }; return next(); }
-        const m = await KpiLeaderMapping.findOne({ leader_id: req.user.id, isActive: true }).lean();
-        if (!m) return res.status(403).json({ success: false, message: "NOT_ALLOWED" });
-        req.assignScope = { all: false, members: (m.member_ids || []).map(String) };
-        next();
+        const ms = await KpiLeaderMapping.find({ leader_id: req.user.id, isActive: true }).lean();
+        if (!ms.length) return res.status(403).json({ success: false, message: "NOT_ALLOWED" });
+        req.assignScope = { all: false, members: [...new Set(ms.flatMap((m) => (m.member_ids || []).map(String)))] };
     } catch (e) {
         res.status(500).json({ success: false, message: e.message });
     }
@@ -260,8 +259,8 @@ router.post("/tasks/:id/close", auth, async (req, res) => {
                 if (task.assigned_by_type !== "self")
                     return res.status(403).json({ success: false, message: "Only HR or the Team Leader can close an assigned task" });
             } else {
-                const m = await KpiLeaderMapping.findOne({ leader_id: req.user.id, isActive: true }).lean();
-                if (!m || !(m.member_ids || []).map(String).includes(String(task.employee_id)))
+                const ms = await KpiLeaderMapping.find({ leader_id: req.user.id, isActive: true }).lean();
+                if (!ms.some((m) => (m.member_ids || []).map(String).includes(String(task.employee_id))))
                     return res.status(403).json({ success: false, message: "NOT_YOUR_TEAM" });
             }
         }
@@ -408,7 +407,7 @@ router.post("/eod", auth, employeeOnly, async (req, res) => {
             review_status: "pending",
         });
 
-                try {
+        try {
             const [emp, leaderMaps] = await Promise.all([
                 Employee.findById(empId).select("name").lean(),
                 KpiLeaderMapping.find({ isActive: true, member_ids: empId }).select("leader_id").lean(),
@@ -469,16 +468,16 @@ router.get("/teams", auth, canAssign, async (req, res) => {
     try {
         if (!req.assignScope.all) return res.json({ success: true, data: [] });
         const maps = await KpiLeaderMapping.find({ isActive: true }).populate("leader_id", "name employeeId").lean();
-        res.json({
-            success: true,
-            data: maps
-                .filter((m) => m.leader_id)
-                .map((m) => ({
-                    leader_id: m.leader_id._id,
-                    leader_name: m.leader_id.name,
-                    members: (m.member_ids || []).length,
-                })),
+        // one leader can have several teams -> show the leader once with all members
+        const byLeader = new Map();
+        maps.filter((m) => m.leader_id).forEach((m) => {
+            const k = String(m.leader_id._id);
+            const n = (m.member_ids || []).length;
+            const cur = byLeader.get(k);
+            if (cur) cur.members += n;
+            else byLeader.set(k, { leader_id: m.leader_id._id, leader_name: m.leader_id.name, members: n });
         });
+        res.json({ success: true, data: [...byLeader.values()] });
     } catch (e) {
         res.status(500).json({ success: false, message: e.message });
     }
@@ -503,9 +502,9 @@ async function resolveTargets(req, t, date) {
     } else if (type === "team") {
         const leaderId = scope.all ? t.leader_id : req.user.id;
         if (!validId(leaderId)) return { error: "Select a team" };
-        const m = await KpiLeaderMapping.findOne({ leader_id: leaderId, isActive: true }).lean();
-        if (!m) return { error: "Team not found" };
-        base._id = { $in: (m.member_ids || []).map(String) };
+        const ms = await KpiLeaderMapping.find({ leader_id: leaderId, isActive: true }).lean();
+        if (!ms.length) return { error: "Team not found" };
+        base._id = { $in: [...new Set(ms.flatMap((m) => (m.member_ids || []).map(String)))] };
     } else if (type === "all_wfh" || type === "all") {
         // base filter podhum
     } else {

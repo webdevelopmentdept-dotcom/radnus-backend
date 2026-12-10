@@ -132,8 +132,17 @@ router.get('/summary', auth, canAccess, async (req, res) => {
       };
     };
 
+        // one leader can have several teams -> merge them so the leader appears once
+    const byLeader = new Map();
+    mappings.filter((m) => m.leader_id).forEach((m) => {
+      const k = sid(m.leader_id);
+      const cur = byLeader.get(k);
+      if (!cur) byLeader.set(k, { leader: m.leader_id, member_ids: [...m.member_ids], member_levels: [...(m.member_levels || [])] });
+      else { cur.member_ids.push(...m.member_ids); cur.member_levels.push(...(m.member_levels || [])); }
+    });
+
     let data = [
-      ...mappings.filter((m) => m.leader_id).map((m) => build(m.leader_id, m)),
+      ...[...byLeader.values()].map((g) => build(g.leader, g)),
       ...orphans.map((l) => build(l, null)),
     ].sort((a, b) => b.total - a.total || String(a.leader_name).localeCompare(b.leader_name));
 
@@ -269,7 +278,11 @@ router.post('/pay', auth, canAccess, async (req, res) => {
 router.get('/my', auth, async (req, res) => {
   try {
     const leaderId = req.user.id;
-    const mapping = await KpiLeaderMapping.findOne({ leader_id: leaderId, isActive: true });
+        // one leader can have several teams -> merge members & levels
+    const maps = await KpiLeaderMapping.find({ leader_id: leaderId, isActive: true });
+    const mapping = maps.length
+      ? { member_ids: maps.flatMap((x) => x.member_ids), member_levels: maps.flatMap((x) => x.member_levels || []) }
+      : null;
     const hasHistory = await TlIncentiveResult.exists({ leader_id: leaderId });
     if (!mapping && !hasHistory) return res.json({ success: true, isLeader: false });
 
