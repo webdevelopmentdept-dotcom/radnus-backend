@@ -10,6 +10,7 @@ const LoanCustomer = require("../models/LoanCustomer");
 const LoanDraft = require("../models/LoanDraft");
 const auth = require("../middleware/auth");
 const { createNotification } = require("../helpers/notificationHelper");
+const { reappRowData } = require("../helpers/reapplication");
 // ── Document payment → incentive mapping (server is the source of truth) ──
 const DOC_PAYMENT_INCENTIVE_MAP = { 5000: 150, 10000: 400 };
 const DOC_PAYMENT_ALLOWED = Object.keys(DOC_PAYMENT_INCENTIVE_MAP).map(Number);
@@ -360,8 +361,9 @@ const buildTeamSummaries = (customers) => {
     const ao = c.application?.assignedTo;
     if (ao?.employeeId) {
       const k = String(ao.employeeId);
-      if (!appMap[k]) appMap[k] = { _id: k, name: ao.name || "Unknown", taken: 0, inProgress: 0, completed: 0, completedValue: 0 };
+      if (!appMap[k]) appMap[k] = { _id: k, name: ao.name || "Unknown", taken: 0, inProgress: 0, completed: 0, completedValue: 0, reapplied: 0 };
       appMap[k].taken += 1;
+      if ((c.application?.reapplication?.count || 0) > 0) appMap[k].reapplied += 1;
       if (c.application?.status === "COMPLETED") {
         appMap[k].completed += 1;
         appMap[k].completedValue += c.loanValue || 0;
@@ -595,6 +597,10 @@ router.all("/report/export", auth, canViewLoanProcessReport, async (req, res) =>
       { header: "Application Handled By", key: "appBy", width: 22 },
       { header: "Application Status", key: "appStatus", width: 18 },
       { header: "Application Date", key: "appDate", width: 16 },
+      { header: "Reapplication", key: "reappYes", width: 14 },
+      { header: "Reapplied Count", key: "reappCount", width: 14 },
+      { header: "Reapplied Dates", key: "reappDates", width: 22 },
+      { header: "Reapplication Reason", key: "reappReason", width: 30 },
       { header: "Followup Handled By", key: "fuBy", width: 22 },
       { header: "Followup Status", key: "fuStatus", width: 20 },
       { header: "DIC Office", key: "fuDic", width: 16 },
@@ -629,6 +635,7 @@ router.all("/report/export", auth, canViewLoanProcessReport, async (req, res) =>
         processPercent: c.processPercent ?? 0,
         ...stageRowData(c),
         reasonForPending: c.reasonForPending || "",
+        ...reappRowData(c),
         appBy: c.application?.assignedTo?.name || "",
         appStatus:
           c.application?.status === "COMPLETED" ? "Completed"
@@ -1615,6 +1622,74 @@ router.post("/:id/application/release", auth, isApplicationPerson, async (req, r
       { new: true }
     );
     if (!released) return res.status(403).json({ success: false, message: "You can release only your own pending application." });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// POST /api/loan-process/:id/application/reapply   Body: { date, reason }
+router.post("/:id/application/reapply", auth, isApplicationPerson, async (req, res) => {
+  try {
+    const reason = String(req.body.reason || "").trim();
+    if (!reason) return res.status(400).json({ success: false, message: "Reason is required" });
+    if (reason.length > 300) return res.status(400).json({ success: false, message: "Reason is too long (max 300 characters)" });
+
+    const when = req.body.date ? new Date(req.body.date) : new Date();
+    if (isNaN(when.getTime())) return res.status(400).json({ success: false, message: "Invalid date" });
+    if (when.getTime() > Date.now()) return res.status(400).json({ success: false, message: "Future date is not allowed" });
+
+    const emp = req.appEmp;
+    const updated = await LoanCustomer.findOneAndUpdate(
+      { _id: req.params.id, "application.status": "COMPLETED" },
+      {
+        $inc: { "application.reapplication.count": 1 },
+        $set: {
+          "application.reapplication.lastAt": when,
+          "application.reapplication.lastByName": emp.name,
+          "application.reapplication.lastReason": reason,
+        },
+        $push: {
+          "application.reapplication.history": { at: when, reason, byId: emp._id, byName: emp.name, markedAt: new Date() },
+        },
+      },
+      { new: true }
+    );
+    if (!updated) return res.status(400).json({ success: false, message: "Only COMPLETED applications can be marked as reapplication." });
+    res.json({ success: true, customer: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// DELETE /api/loan-process/:id/application/reapply/:historyId   (thappa mark pannadha undo — mark pannavar mattum)
+router.delete("/:id/application/reapply/:historyId", auth, isApplicationPerson, async (req, res) => {
+  try {
+    const c = await LoanCustomer.findById(req.params.id).select("application.reapplication");
+    if (!c) return res.status(404).json({ success: false, message: "Customer not found" });
+    const h = c.application?.reapplication?.history?.id(req.params.historyId);
+    if (!h) return res.status(404).json({ success: false, message: "Reapplication entry not found" });
+    if (String(h.byId || "") !== String(req.appEmp._id)) {
+      return res.status(403).json({ success: false, message: "You can undo only your own reapplication mark." });
+    }
+
+    await LoanCustomer.updateOne({ _id: req.params.id }, { $pull: { "application.reapplication.history": { _id: h._id } } });
+
+    // count + last* thirumba calculate
+    const fresh = await LoanCustomer.findById(req.params.id).select("application.reapplication");
+    const hist = [...(fresh.application?.reapplication?.history || [])].sort((a, b) => new Date(a.at) - new Date(b.at));
+    const last = hist[hist.length - 1];
+    await LoanCustomer.updateOne(
+      { _id: req.params.id },
+      {
+        $set: {
+          "application.reapplication.count": hist.length,
+          "application.reapplication.lastAt": last ? last.at : null,
+          "application.reapplication.lastByName": last ? last.byName : "",
+          "application.reapplication.lastReason": last ? last.reason : "",
+        },
+      }
+    );
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

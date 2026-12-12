@@ -161,12 +161,14 @@ const loanCustomerSchema = new mongoose.Schema(
         reason: { type: String, default: "" },
         updatedAt: { type: Date, default: null },
         updatedByName: { type: String, default: "" },
+        notes: [{ _id: false, text: String, state: String, at: { type: Date, default: Date.now }, byName: String }],
       },
       bank: {
         state: { type: String, enum: ["", "PENDING", "PROCESS", "SANCTIONED", "REJECTED", "COMPLETED", "NOT_COMPLETED"], default: "" },
         reason: { type: String, default: "" },
         updatedAt: { type: Date, default: null },
         updatedByName: { type: String, default: "" },
+        notes: [{ _id: false, text: String, state: String, at: { type: Date, default: Date.now }, byName: String }],
       },
       // every change + reason (admin timeline-ku)
       history: [
@@ -183,6 +185,22 @@ const loanCustomerSchema = new mongoose.Schema(
     // ── Application person (Loan Process → View Details) ──  ⬅ INDHA BLOCK PUDHUSU
     application: {
       status: { type: String, enum: ["PENDING", "COMPLETED"], default: "PENDING" },
+      // Manual "Mark as Reapplication" (tag mattum, counts/incentive-ku side effect illa)
+      reapplication: {
+        count: { type: Number, default: 0 },
+        lastAt: { type: Date, default: null },
+        lastByName: { type: String, default: "" },
+        lastReason: { type: String, default: "" },
+        history: [
+          {
+            at: { type: Date, default: Date.now },
+            reason: { type: String, default: "" },
+            byId: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", default: null },
+            byName: { type: String, default: "" },
+            markedAt: { type: Date, default: Date.now },
+          },
+        ],
+      },
       completedAt: { type: Date, default: null },
       assignedTo: {
         employeeId: { type: mongoose.Schema.Types.ObjectId, ref: "Employee", default: null },
