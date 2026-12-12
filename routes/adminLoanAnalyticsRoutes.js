@@ -268,7 +268,9 @@ router.get("/overview", auth, adminOnly, async (req, res) => {
         },
       },
     ]);
+    const reappliedCount = await LoanCustomer.countDocuments({ ...match, "application.reapplication.count": { $gt: 0 } });
     const applicationSummary = {
+      reapplied: reappliedCount,
       completed: appSum?.completed || 0,
       inProgress: appSum?.inProgress || 0,
       notTaken: appSum?.notTaken || 0,
@@ -283,6 +285,7 @@ router.get("/overview", auth, adminOnly, async (req, res) => {
           taken: { $sum: 1 },
           pending: { $sum: { $cond: [{ $ne: ["$application.status", "COMPLETED"] }, 1, 0] } },
           completed: { $sum: { $cond: [{ $eq: ["$application.status", "COMPLETED"] }, 1, 0] } },
+          reapplied: { $sum: { $cond: [{ $gt: [{ $ifNull: ["$application.reapplication.count", 0] }, 0] }, 1, 0] } },
           completedValue: {
             $sum: { $cond: [{ $eq: ["$application.status", "COMPLETED"] }, "$loanValue", 0] },
           },
@@ -312,6 +315,7 @@ router.get("/overview", auth, adminOnly, async (req, res) => {
       pending: s.pending,
       completed: s.completed,
       completedValue: s.completedValue || 0,
+      reapplied: s.reapplied || 0,
       completionRate: s.taken ? Math.round((s.completed / s.taken) * 100) : 0,
       avgDaysToComplete:
         typeof s.avgMs === "number" ? Math.round((s.avgMs / 86400000) * 10) / 10 : null,

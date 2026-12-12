@@ -7,7 +7,7 @@ const ExcelJS = require("exceljs");
 const LoanCustomer = require("../models/LoanCustomer");
 const Employee = require("../models/Employee");
 const { buildModeFilter } = require("../utils/loanMode");
-
+const { reappRowData } = require("../helpers/reapplication");
 
 // NOTE: Admin routes in this app don't use JWT auth (see leadRoutes.js pattern) —
 // access is gated on the frontend via localStorage "admin-role". These routes
@@ -250,6 +250,10 @@ router.all("/export/excel", async (req, res) => {
       { header: "Application Handled By", key: "appBy", width: 22 },
       { header: "Application Status", key: "appStatus", width: 18 },
       { header: "Application Date", key: "appDate", width: 16 },
+      { header: "Reapplication", key: "reappYes", width: 14 },
+      { header: "Reapplied Count", key: "reappCount", width: 14 },
+      { header: "Reapplied Dates", key: "reappDates", width: 22 },
+      { header: "Reapplication Reason", key: "reappReason", width: 30 },
     ];
 
     // ── Header row styling ────────────────────────────────────────────
@@ -297,6 +301,7 @@ router.all("/export/excel", async (req, res) => {
         courier: c.checklist?.courier ? "Yes" : "No",
         completed: c.checklist?.completed ? "Yes" : "No",
         reasonForPending: c.reasonForPending || "",
+        ...reappRowData(c),
         appBy: c.application?.assignedTo?.name || "",
         appStatus:
           c.application?.status === "COMPLETED" ? "Completed"

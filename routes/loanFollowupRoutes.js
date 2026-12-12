@@ -289,6 +289,57 @@ router.post("/:id/release", auth, canManageLoanFollowup, async (req, res) => {
   }
 });
 
+// DELETE /api/loan-followup/:id/note   Body: { step: "dicOffice"|"bank", index }
+// oru step (note) mattum delete
+router.delete("/:id/note", auth, canManageLoanFollowup, async (req, res) => {
+  try {
+    const { step, index } = req.body;
+    if (!["dicOffice", "bank"].includes(step)) {
+      return res.status(400).json({ success: false, message: "Invalid step" });
+    }
+    const c = await LoanCustomer.findById(req.params.id);
+    if (!c) return res.status(404).json({ success: false, message: "Customer not found" });
+    if (c.followup.status !== "PENDING") {
+      return res.status(400).json({ success: false, message: "This customer is not in the pending list" });
+    }
+    const ownErr = ownershipError(c, req);
+    if (ownErr) return res.status(403).json({ success: false, message: ownErr });
+
+    const prev = c.followup[step] || {};
+    const notes = (prev.notes || []).map((n) => ({ text: n.text, state: n.state, at: n.at, byName: n.byName }));
+    // pazhaya data: notes illa, reason mattum irundha adhu Step 1
+    if (!notes.length && prev.reason) {
+      notes.push({ text: prev.reason, state: prev.state || "", at: prev.updatedAt || new Date(), byName: prev.updatedByName || "" });
+    }
+    const i = Number(index);
+    if (!Number.isInteger(i) || i < 0 || i >= notes.length) {
+      return res.status(400).json({ success: false, message: "Note not found" });
+    }
+        const removed = notes.splice(i, 1)[0];
+
+    // history-layum (admin timeline / report / Excel) adhe entry-a remove pannu
+    const hist = c.followup.history || [];
+    const sameTime = (a, b) => a && b && new Date(a).getTime() === new Date(b).getTime();
+    const sameText = (h) => h.step === step && (h.reason || "").trim() === (removed.text || "").trim();
+    let hi = hist.findIndex((h) => sameText(h) && sameTime(h.at, removed.at)); // exact match
+    if (hi === -1) hi = hist.findIndex(sameText);                               // fallback: same text
+    if (hi !== -1) hist.splice(hi, 1);
+
+    c.followup[step] = {
+      state: prev.state || "",
+      reason: notes.length ? notes[notes.length - 1].text : "",
+      notes,
+      updatedAt: prev.updatedAt || null,
+      updatedByName: prev.updatedByName || "",
+    };
+    c.markModified("followup");
+    await c.save();
+    res.json({ success: true, customer: c });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 const DIC_STATES = ["PENDING", "REJECTED", "FORWARDED"];
 const BANK_STATES = ["PENDING", "PROCESS", "SANCTIONED", "REJECTED"];
 const DIC_DONE = ["FORWARDED", "COMPLETED"];
@@ -326,9 +377,19 @@ router.patch("/:id/step", auth, canManageLoanFollowup, async (req, res) => {
 
     const now = new Date();
     const by = actorName(req);
+        const prev = c.followup[step] || {};
+    let notes = (prev.notes || []).map((n) => ({ text: n.text, state: n.state, at: n.at, byName: n.byName }));
+    // pazhaya data: reason irukku, notes illa -> adha Step 1 aa convert
+    if (!notes.length && prev.reason) {
+      notes.push({ text: prev.reason, state: prev.state || "", at: prev.updatedAt || now, byName: prev.updatedByName || "" });
+    }
+    if (!state) notes = [];                                   // Clear -> notes reset (history-la irukkum)
+    else if (cleanReason) notes.push({ text: cleanReason, state, at: now, byName: by }); // pudhu note = next step
+
     c.followup[step] = {
       state,
-      reason: state ? cleanReason : "",
+      reason: state ? (cleanReason || prev.reason || "") : "",  // latest reason (Excel/admin-ku)
+      notes,
       updatedAt: state ? now : null,
       updatedByName: state ? by : "",
     };
