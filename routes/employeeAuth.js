@@ -433,6 +433,10 @@ router.get('/me/:id', async (req, res) => {
       canManageLoanFollowup: user.canManageLoanFollowup,
       canManageAdmission: user.canManageAdmission,
       admissionReportAccess: user.admissionReportAccess,
+      canManageSales: user.canManageSales,
+      salesReportAccess: user.salesReportAccess,
+      canManageDistributor: user.canManageDistributor,
+      distributorReportAccess: user.distributorReportAccess,
       documents,
     });
   } catch {
@@ -1142,14 +1146,14 @@ router.get('/view-doc/:docId', auth, async (req, res) => {
         : 'raw';
 
     const signedUrl = cloudinary.utils.private_download_url(
-  publicId, ext,
-  {
-    resource_type: resourceType,
-    type: 'private',        // ← indha oru line add pannu
-    expires_at: Math.floor(Date.now() / 1000) + 300,
-    attachment: false,
-  }
-);
+      publicId, ext,
+      {
+        resource_type: resourceType,
+        type: 'private',        // ← indha oru line add pannu
+        expires_at: Math.floor(Date.now() / 1000) + 300,
+        attachment: false,
+      }
+    );
 
     return res.json({ url: signedUrl });
 

@@ -74,14 +74,14 @@ const employeeSchema = new mongoose.Schema({
 
   canManageProducts: { type: Boolean, default: false },
 
-    // ── Work Mode (WFH) ──
-  workMode:      { type: String, enum: ["office", "wfh", "hybrid"], default: "office" },
-  wfhFrom:       { type: String, default: "" },   // "YYYY-MM-DD"
-  wfhTo:         { type: String, default: "" },   // "" = end date illa
-  wfhDays:       [{ type: String }],              // hybrid: ["Mon","Wed"]
-  wfhReason:     { type: String, default: "" },
+  // ── Work Mode (WFH) ──
+  workMode: { type: String, enum: ["office", "wfh", "hybrid"], default: "office" },
+  wfhFrom: { type: String, default: "" },   // "YYYY-MM-DD"
+  wfhTo: { type: String, default: "" },   // "" = end date illa
+  wfhDays: [{ type: String }],              // hybrid: ["Mon","Wed"]
+  wfhReason: { type: String, default: "" },
   wfhApprovedBy: { type: String, default: "" },
-  
+
   canManageLoanProcess: { type: Boolean, default: false },
   isLoanProcessHead: { type: Boolean, default: false },
   loanProcessReportAccess: { type: Boolean, default: false },
@@ -89,6 +89,10 @@ const employeeSchema = new mongoose.Schema({
   canManageLoanFollowup: { type: Boolean, default: false },
   canManageAdmission: { type: Boolean, default: false },
   admissionReportAccess: { type: Boolean, default: false },
+  canManageSales: { type: Boolean, default: false },
+  salesReportAccess: { type: Boolean, default: false },
+   canManageDistributor: { type: Boolean, default: false },
+  distributorReportAccess: { type: Boolean, default: false },
 
   remarks: {
     type: String,
