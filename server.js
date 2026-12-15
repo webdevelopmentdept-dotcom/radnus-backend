@@ -228,6 +228,10 @@ app.use("/api/admin-loan-process", require("./routes/adminLoanProcessRoutes"));
 app.use("/api/admin-loan-analytics", require("./routes/adminLoanAnalyticsRoutes"));
 app.use("/api/admission", require("./routes/admissionRoutes"));
 app.use("/api/admin-admission", require("./routes/adminAdmissionRoutes"));
+app.use("/api/distributor", require("./routes/distributorRoutes"));
+app.use("/api/admin-distributor", require("./routes/adminDistributorRoutes"));
+app.use("/api/sales", require("./routes/salesRoutes"));
+app.use("/api/admin-sales", require("./routes/adminSalesRoutes"));
 app.use("/api/admin-dashboard", require("./routes/adminDashboardRoutes"));
 app.use("/api/admin-hr-dashboard", require("./routes/adminHrDashboardRoutes"));
 
