@@ -208,6 +208,22 @@ router.post("/", auth, hrOnly, async (req, res) => {
   }
 });
 
+// ================= EMPLOYEE: VIEW OWN SALARY PACKAGE =================
+router.get("/my/:employeeId", auth, async (req, res) => {
+  try {
+    const { employeeId } = req.params;
+    const isHr = ["hr", "admin"].includes(req.user?.role);
+    if (!isHr && String(req.user?.id) !== String(employeeId)) {
+      return res.status(403).json({ success: false, message: "FORBIDDEN" });
+    }
+    const details = await EmploymentDetails.findOne({ employee_id: employeeId });
+    if (!details) return res.json({ success: false, data: null });
+    res.json({ success: true, data: details });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 // ================= GET ACTIVATION DETAILS =================
 router.get("/:employeeId", auth, hrOnly, async (req, res) => {
   try {

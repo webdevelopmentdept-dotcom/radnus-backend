@@ -1,13 +1,14 @@
 const AlumniProfile = require("../models/AlumniProfile");
-const Employee      = require("../models/Employee");
+const Employee = require("../models/Employee");
+const EmploymentDetails = require("../models/EmploymentDetails");
 
 // ── Helper: calculate tenure ──────────────────────────────────
 function calcTenure(joiningDate, relievingDate) {
   if (!joiningDate || !relievingDate) return "";
-  const ms      = new Date(relievingDate) - new Date(joiningDate);
-  const months  = Math.floor(ms / (1000 * 60 * 60 * 24 * 30.44));
-  const years   = Math.floor(months / 12);
-  const remMon  = months % 12;
+  const ms = new Date(relievingDate) - new Date(joiningDate);
+  const months = Math.floor(ms / (1000 * 60 * 60 * 24 * 30.44));
+  const years = Math.floor(months / 12);
+  const remMon = months % 12;
   if (years === 0) return `${remMon} month${remMon !== 1 ? "s" : ""}`;
   if (remMon === 0) return `${years} year${years !== 1 ? "s" : ""}`;
   return `${years} year${years !== 1 ? "s" : ""} ${remMon} month${remMon !== 1 ? "s" : ""}`;
@@ -32,26 +33,32 @@ const createAlumni = async (req, res) => {
     const emp = await Employee.findById(employeeId);
     if (!emp) return res.status(404).json({ success: false, message: "Employee not found" });
 
-    const tenure = calcTenure(emp.joiningDate || emp.createdAt, relievingDate);
+    const empDetails = await EmploymentDetails.findOne({ employee_id: employeeId })
+      .select("employment.date_of_joining").lean();
+    const dojRaw = empDetails?.employment?.date_of_joining;
+    const dojParsed = dojRaw ? new Date(dojRaw) : null;
+    const joiningDate = dojParsed && !isNaN(dojParsed) ? dojParsed : emp.createdAt;
+
+    const tenure = calcTenure(joiningDate, relievingDate);
 
     const alumni = await AlumniProfile.create({
       employeeId,
-      name:          emp.name,
-      email:         emp.email || emp.personalEmail || "",
-      phone:         emp.phone || emp.mobile || "",
-      department:    emp.department || "",
-      designation:   emp.designation || "",
-      joiningDate:   emp.joiningDate || emp.createdAt,
+      name: emp.name,
+      email: emp.email || emp.personalEmail || "",
+      phone: emp.phone || emp.mobile || "",
+      department: emp.department || "",
+      designation: emp.designation || "",
+      joiningDate,
       relievingDate: relievingDate || new Date(),
       tenure,
-      exitReason:    exitReason || "resignation",
-      linkedIn:      linkedIn || "",
+      exitReason: exitReason || "resignation",
+      linkedIn: linkedIn || "",
       currentCompany: currentCompany || "",
-      currentRole:   currentRole || "",
-      currentCity:   currentCity || "",
+      currentRole: currentRole || "",
+      currentCity: currentCity || "",
       isRehireEligible: isRehireEligible !== undefined ? isRehireEligible : true,
-      hrNotes:       hrNotes || "",
-      tags:          tags || [],
+      hrNotes: hrNotes || "",
+      tags: tags || [],
     });
 
     // Mark employee as inactive/alumni in Employee collection
@@ -72,15 +79,15 @@ const getAllAlumni = async (req, res) => {
     const { status, department, rehire, search } = req.query;
     const filter = {};
 
-    if (status)     filter.networkStatus = status;
-    if (department) filter.department    = department;
+    if (status) filter.networkStatus = status;
+    if (department) filter.department = department;
     if (rehire === "true") filter.isRehireEligible = true;
     if (search) {
       filter.$or = [
-        { name:           { $regex: search, $options: "i" } },
-        { email:          { $regex: search, $options: "i" } },
-        { department:     { $regex: search, $options: "i" } },
-        { designation:    { $regex: search, $options: "i" } },
+        { name: { $regex: search, $options: "i" } },
+        { email: { $regex: search, $options: "i" } },
+        { department: { $regex: search, $options: "i" } },
+        { designation: { $regex: search, $options: "i" } },
         { currentCompany: { $regex: search, $options: "i" } },
       ];
     }
@@ -98,18 +105,18 @@ const getAllAlumni = async (req, res) => {
 // ── GET /api/alumni/stats  ────────────────────────────────────
 const getAlumniStats = async (req, res) => {
   try {
-    const total       = await AlumniProfile.countDocuments();
-    const active      = await AlumniProfile.countDocuments({ networkStatus: "active" });
-    const inactive    = await AlumniProfile.countDocuments({ networkStatus: "inactive" });
-    const optedOut    = await AlumniProfile.countDocuments({ networkStatus: "opted_out" });
+    const total = await AlumniProfile.countDocuments();
+    const active = await AlumniProfile.countDocuments({ networkStatus: "active" });
+    const inactive = await AlumniProfile.countDocuments({ networkStatus: "inactive" });
+    const optedOut = await AlumniProfile.countDocuments({ networkStatus: "opted_out" });
     const rehireReady = await AlumniProfile.countDocuments({ isRehireEligible: true });
     const ambassadors = await AlumniProfile.countDocuments({ isBrandAmbassador: true });
-    const mentors     = await AlumniProfile.countDocuments({ mentorshipAvailable: true });
+    const mentors = await AlumniProfile.countDocuments({ mentorshipAvailable: true });
 
     // Referral stats
     const alumniWithReferrals = await AlumniProfile.find({ "referrals.0": { $exists: true } });
-    const totalReferrals  = alumniWithReferrals.reduce((acc, a) => acc + (a.referrals?.length || 0), 0);
-    const converted       = alumniWithReferrals.reduce((acc, a) => acc + (a.referrals?.filter(r => r.status === "converted").length || 0), 0);
+    const totalReferrals = alumniWithReferrals.reduce((acc, a) => acc + (a.referrals?.length || 0), 0);
+    const converted = alumniWithReferrals.reduce((acc, a) => acc + (a.referrals?.filter(r => r.status === "converted").length || 0), 0);
 
     // Dept breakdown
     const deptPipeline = await AlumniProfile.aggregate([
