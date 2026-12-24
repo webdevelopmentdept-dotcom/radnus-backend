@@ -12,6 +12,7 @@ const axios = require('axios');
 const auth = require('../middleware/auth');
 const KpiAssignment = require('../models/KpiAssignment');
 const hrOnly = require("../middleware/hrOnly");
+const { getLevels, classifyWith } = require('../helpers/kpiClassification');
 
 
 const { CloudinaryStorage } = require('multer-storage-cloudinary');
@@ -670,7 +671,7 @@ router.get('/employees/:id/work-summary', auth, hrOnly, async (req, res) => {
     const performance = {
       reviewCount: reviews.length,
       last: reviews[0]
-        ? { period: reviews[0].period, score: reviews[0].final_score ?? null, rating: reviews[0].rating || '' }
+        ? { period: reviews[0].period, score: reviews[0].final_score ?? null, rating: typeof reviews[0].final_score === 'number' ? classifyWith(reviews[0].final_score, await getLevels()).label : (reviews[0].rating || '') }
         : null,
       avgScore: scored.length
         ? Math.round((scored.reduce((s, r) => s + r.final_score, 0) / scored.length) * 10) / 10

@@ -1,15 +1,16 @@
 const express = require("express");
 const router = express.Router();
-const auth = require("../middleware/auth"); 
-const adminOnly = require("../middleware/adminOnly"); 
+const auth = require("../middleware/auth");
+const adminOnly = require("../middleware/adminOnly");
 
-const Employee           = require("../models/Employee");
-const Attendance         = require("../models/Attendance");
-const LeaveRequest       = require("../models/LeaveRequest");
-const Payroll            = require("../models/Payroll");
-const Advance            = require("../models/Advance");
-const PerformanceReview  = require("../models/PerformanceReview");
-const EmployeeAward      = require("../models/EmployeeAward");
+const Employee = require("../models/Employee");
+const Attendance = require("../models/Attendance");
+const LeaveRequest = require("../models/LeaveRequest");
+const Payroll = require("../models/Payroll");
+const Advance = require("../models/Advance");
+const PerformanceReview = require("../models/PerformanceReview");
+const EmployeeAward = require("../models/EmployeeAward");
+const { getLevels, classifyWith } = require("../helpers/kpiClassification");
 
 // Re-use the SAME logic the HR "Attendance Management" page uses, so that
 // dashboard numbers always match that page (status is re-computed from punches,
@@ -28,17 +29,19 @@ const dailyReport = (date) =>
 
 // Same buckets as the HR attendance page
 const summarizeDay = (rows) => {
-  const c = { total: rows.length, onTime: 0, lateStatus: 0, halfDay: 0, onLeave: 0, absent: 0,
-              holiday: 0, weekend: 0, lateFlag: 0, missingPunch: 0, earlyOut: 0 };
+  const c = {
+    total: rows.length, onTime: 0, lateStatus: 0, halfDay: 0, onLeave: 0, absent: 0,
+    holiday: 0, weekend: 0, lateFlag: 0, missingPunch: 0, earlyOut: 0
+  };
   rows.forEach((r) => {
     switch (r.status) {
-      case "present":  c.onTime++; break;
-      case "late":     c.lateStatus++; break;
+      case "present": c.onTime++; break;
+      case "late": c.lateStatus++; break;
       case "half_day": c.halfDay++; break;
-      case "leave":    c.onLeave++; break;
-      case "holiday":  c.holiday++; break;
-      case "weekend":  c.weekend++; break;
-      default:         c.absent++;
+      case "leave": c.onLeave++; break;
+      case "holiday": c.holiday++; break;
+      case "weekend": c.weekend++; break;
+      default: c.absent++;
     }
     if ((r.late_minutes || 0) > 0) c.lateFlag++;
     if (r.missing_punch) c.missingPunch++;
@@ -152,8 +155,10 @@ router.get("/stats", auth, adminOnly, async (req, res) => {
           isHoliday,
           presentPct: c.total ? Math.round((c.came / c.total) * 100) : 0,
         };
-      }, { date: today, expected: 0, present: 0, onTime: 0, late: 0, halfDay: 0, onLeave: 0, absent: 0, notIn: 0,
-           missingPunch: 0, earlyOut: 0, isHoliday: false, presentPct: 0 }),
+      }, {
+        date: today, expected: 0, present: 0, onTime: 0, late: 0, halfDay: 0, onLeave: 0, absent: 0, notIn: 0,
+        missingPunch: 0, earlyOut: 0, isHoliday: false, presentPct: 0
+      }),
 
       /* ---------- ATTENDANCE trend (last 7 days) ---------- */
       safe(async () => {
@@ -232,6 +237,7 @@ router.get("/stats", auth, adminOnly, async (req, res) => {
         const latest = await PerformanceReview.findOne({ status: "finalized", final_score: { $ne: null } })
           .sort({ createdAt: -1 }).select("period").lean();
         if (!latest) return { period: null, list: [] };
+        const liveLevels = await getLevels();
 
         const rows = await PerformanceReview.find({ period: latest.period, status: "finalized", final_score: { $ne: null } })
           .sort({ final_score: -1 }).limit(5).select("employee_id final_score rating").lean();
@@ -249,7 +255,7 @@ router.get("/stats", auth, adminOnly, async (req, res) => {
             department: map[String(r.employee_id)]?.department || "",
             designation: map[String(r.employee_id)]?.designation || "",
             score: r.final_score,
-            rating: r.rating || "",
+            rating: classifyWith(r.final_score, liveLevels).label,
           })),
         };
       }, { period: null, list: [] }),
