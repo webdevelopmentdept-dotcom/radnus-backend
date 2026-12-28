@@ -106,12 +106,18 @@ async function assertQuotationFree(no, excludeId) {
   if (hit) {
     const e = new Error(`Quotation No ${q.quotationNo} is already used (${hit.customerName || "another order"})`);
     e.status = 409;
-    throw e;
+    throw e;    o.orderDate = new Date();
   }
 }
 
 // Copy request body onto the order. lockItems: items / delivery / courier are frozen (payments exist)
 async function applyBody(order, b, { lockItems = false } = {}) {
+  if (b.orderDate) {
+    const ist = (d) => new Date(d).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+    const picked = new Date(`${b.orderDate}T12:00:00+05:30`);
+    if (Number.isNaN(picked.getTime()) || b.orderDate > ist(Date.now())) throw new Error("Invalid order date");
+    if (!order.orderDate || ist(order.orderDate) !== b.orderDate) order.orderDate = picked;
+  }
   TEXT_FIELDS.forEach((k) => {
     if (b[k] !== undefined) order[k] = String(b[k]).trim();
   });
@@ -431,7 +437,7 @@ router.post("/:id/submit", auth, loadOrder(true), async (req, res) => {
     }
     o.status = "QUOTATION_PENDING"; // the real stage is worked out in pre-save
     o.submittedAt = new Date();
-    o.orderDate = new Date();
+    // o.orderDate = new Date();
     await o.save();
 
     notifyAdmin({
