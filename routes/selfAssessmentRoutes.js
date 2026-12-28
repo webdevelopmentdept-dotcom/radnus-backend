@@ -1,16 +1,17 @@
 // routes/selfAssessment.js — FULL UPDATED VERSION
 
-const express        = require('express');
-const router         = express.Router();
+const express = require('express');
+const router = express.Router();
 const SelfAssessment = require('../models/SelfAssessment');
-const KpiAssignment  = require('../models/KpiAssignment');
-const OkrObjective   = require('../models/OkrObjective');
+const KpiAssignment = require('../models/KpiAssignment');
+const OkrObjective = require('../models/OkrObjective');
 const PerformanceReview = require('../models/PerformanceReview');
 const Notification = require('../models/Notification');
 const Employee = require('../models/Employee');
 const { createNotification } = require('../helpers/notificationHelper');
-const auth = require("../middleware/auth");  
+const auth = require("../middleware/auth");
 const hrOnly = require("../middleware/hrOnly");
+const { getLevels, classifyWith } = require('../helpers/kpiClassification');
 // ─────────────────────────────────────────────────────────────────────────────
 // HELPER — score calculate
 // ─────────────────────────────────────────────────────────────────────────────
@@ -24,14 +25,6 @@ function calcSelfScore(items) {
     score += (isNaN(pct) ? 0 : pct) * (w / 100);
   });
   return Math.round(score);
-}
-
-function getRatingLabel(score) {
-  if (score >= 90) return 'Outstanding';
-  if (score >= 75) return 'Exceeds Expectations';
-  if (score >= 60) return 'Meets Expectations';
-  if (score >= 45) return 'Needs Improvement';
-  return 'Unsatisfactory';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -82,13 +75,13 @@ router.post('/', async (req, res) => {
     const notifyHr = async () => {
       try {
         await createNotification({
-          recipient_id:   "hr_admin_001",
+          recipient_id: "hr_admin_001",
           recipient_role: "hr",
-          type:           "employee",
-          title:          "Self Assessment Submitted",
-          message:        `${emp?.name || "An employee"} submitted self assessment for ${period}`,
-          link:           "",
-          dedupeUnread:   true,
+          type: "employee",
+          title: "Self Assessment Submitted",
+          message: `${emp?.name || "An employee"} submitted self assessment for ${period}`,
+          link: "",
+          dedupeUnread: true,
         });
       } catch (notifErr) {
         console.error("Self-assessment notification error:", notifErr.message);
@@ -96,9 +89,9 @@ router.post('/', async (req, res) => {
     };
 
     if (existing) {
-      existing.items           = items;
+      existing.items = items;
       existing.overall_comment = overall_comment;
-      existing.status          = 'submitted';
+      existing.status = 'submitted';
       await existing.save();
       await updateOkrProgress(assignment_id, items);
 
@@ -151,21 +144,22 @@ router.get('/performance-reviews/all', async (req, res) => {
       r.employee_id && !['fired', 'relieved'].includes(r.employee_id.status)
     );
 
-        const data = activeReviews.map(r => ({
-      _id:           r._id,
-      employee_id:   r.employee_id,
-      period:        r.period,
-      final_score:   r.final_score,
-      rating:        r.rating,
-      hr_comment:    r.hr_comment,
-      createdAt:     r.createdAt,
-      self_score:    null, // Calculate from SelfAssessment if needed
+    const liveLevels = await getLevels();
+    const data = activeReviews.map(r => ({
+      _id: r._id,
+      employee_id: r.employee_id,
+      period: r.period,
+      final_score: r.final_score,
+      rating: (typeof r.final_score === 'number' ? classifyWith(r.final_score, liveLevels).label : r.rating),
+      hr_comment: r.hr_comment,
+      createdAt: r.createdAt,
+      self_score: null, // Calculate from SelfAssessment if needed
       kpi_breakdown: (r.kpi_breakdown || []).map(item => ({
-        kpi_name:     item.kpi_name,
-        target:       item.target,
-        unit:         item.unit,
-        weight:       item.weight,
-        self_value:   item.self_value,
+        kpi_name: item.kpi_name,
+        target: item.target,
+        unit: item.unit,
+        weight: item.weight,
+        self_value: item.self_value,
         actual_value: item.actual_value,
         self_comment: item.self_comment
       }))
@@ -211,7 +205,7 @@ router.get('/completed/:employeeId', async (req, res) => {
       .sort({ reviewed_at: -1 });
 
     const data = assessments.map(a => {
-      const selfScore  = calcSelfScore(a.items);
+      const selfScore = calcSelfScore(a.items);
       const finalScore = a.hr_final_score || selfScore;
 
       // Get kpi_items from populated template to merge program_targets
@@ -219,12 +213,12 @@ router.get('/completed/:employeeId', async (req, res) => {
 
       return {
         ...a.toObject(),
-        self_score:       selfScore,
-        final_score:      finalScore,
+        self_score: selfScore,
+        final_score: finalScore,
         reviewed_by_name: a.reviewed_by?.name || 'HR Team',
-        department:       a.assignment_id?.department || '',
-        role:             a.assignment_id?.role || '',
-        submitted_at:     a.updatedAt,
+        department: a.assignment_id?.department || '',
+        role: a.assignment_id?.role || '',
+        submitted_at: a.updatedAt,
 
         // ← FIX: Merge program_targets + is_admission_kpi from template into each item
         items: (a.items || []).map(item => {
@@ -234,7 +228,7 @@ router.get('/completed/:employeeId', async (req, res) => {
           return {
             ...item.toObject(),
             is_admission_kpi: tmplItem?.is_admission_kpi || item.is_admission_kpi || false,
-            program_targets:  tmplItem?.program_targets  || item.program_targets  || []
+            program_targets: tmplItem?.program_targets || item.program_targets || []
           };
         })
       };
@@ -270,18 +264,18 @@ router.put('/review/:id', auth, hrOnly, async (req, res) => {
     const assessment = await SelfAssessment.findById(req.params.id);
     if (!assessment) return res.status(404).json({ success: false, message: 'Assessment not found' });
 
-    assessment.hr_final_score     = hr_final_score;
-    assessment.hr_rating          = hr_rating;
+    assessment.hr_final_score = hr_final_score;
+    assessment.hr_rating = hr_rating;
     assessment.hr_overall_comment = hr_overall_comment;
-    assessment.reviewed_by        = reviewed_by;
-    assessment.reviewed_at        = new Date();
-    assessment.status             = 'reviewed';
+    assessment.reviewed_by = reviewed_by;
+    assessment.reviewed_at = new Date();
+    assessment.status = 'reviewed';
 
     if (items && items.length) {
       items.forEach(hrItem => {
         const found = assessment.items.find(i => String(i.kpi_item_id) === String(hrItem.kpi_item_id));
         if (found) {
-          found.hr_value   = hrItem.hr_value;
+          found.hr_value = hrItem.hr_value;
           found.hr_comment = hrItem.hr_comment;
         }
       });
@@ -306,7 +300,7 @@ router.get('/pending/:employeeId', async (req, res) => {
 
     // May assessment submit ஆகலன்னு check பண்ண
     const SelfAssessment = require('../models/SelfAssessment');
-    
+
     for (const assignment of allAssignments) {
       const existing = await SelfAssessment.findOne({
         employee_id: req.params.employeeId,

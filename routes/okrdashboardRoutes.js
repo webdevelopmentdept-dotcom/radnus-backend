@@ -2,13 +2,14 @@
 // GET /api/okr-dashboard  — single call returns everything the Manager OKR Dashboard needs
 
 const express = require('express');
-const router  = express.Router();
-const auth = require("../middleware/auth");  
-const hrOnly = require("../middleware/hrOnly"); 
+const router = express.Router();
+const auth = require("../middleware/auth");
+const hrOnly = require("../middleware/hrOnly");
+const { getLevels, classifyWith } = require('../helpers/kpiClassification');
 
-const KpiAssignment    = require('../models/KpiAssignment');
-const KpiActual        = require('../models/KpiActual');
-const SelfAssessment   = require('../models/SelfAssessment');
+const KpiAssignment = require('../models/KpiAssignment');
+const KpiActual = require('../models/KpiActual');
+const SelfAssessment = require('../models/SelfAssessment');
 const PerformanceReview = require('../models/PerformanceReview');
 
 // ─── helpers (same logic as your existing calcScore / getRating) ───────────
@@ -18,23 +19,16 @@ const calcScore = (items = []) => {
   const eqW = items.length ? 100 / items.length : 0;
   items.forEach(item => {
     const pct = Math.min((item.actual_value / item.target) * 100, 100);
-    const w   = totalWeight === 0 ? eqW : (item.weight || 0);
+    const w = totalWeight === 0 ? eqW : (item.weight || 0);
     total += (isNaN(pct) ? 0 : pct) * (w / 100);
   });
   return Math.round(total);
 };
 
-const getRating = (score) => {
-  if (score >= 90) return 'Outstanding';
-  if (score >= 75) return 'Exceeds Expectations';
-  if (score >= 60) return 'Meets Expectations';
-  if (score >= 45) return 'Needs Improvement';
-  return 'Unsatisfactory';
-};
-
 // ─── GET /api/okr-dashboard ────────────────────────────────────────────────
 router.get('/', auth, hrOnly, async (req, res) => {
   try {
+    const levels = await getLevels();
     // 1. All active assignments with employee + template populated
     const assignments = await KpiAssignment.find({ status: { $in: ['active', 'completed'] } })
       .populate('employee_id', 'name email department designation')
@@ -65,30 +59,30 @@ router.get('/', auth, hrOnly, async (req, res) => {
 
     // 5. Build per-employee OKR rows
     const rows = assignments.map(assign => {
-      const aid        = String(assign._id);
-      const kpiItems   = assign.template_id?.kpi_items || [];
-      const actuals    = actualsMap[aid] || {};
+      const aid = String(assign._id);
+      const kpiItems = assign.template_id?.kpi_items || [];
+      const actuals = actualsMap[aid] || {};
       const assessment = assessmentMap[aid] || null;
-      const review     = reviewMap[aid]     || null;
+      const review = reviewMap[aid] || null;
 
       // Build KPI progress items using actuals (HR-entered) or self-assessment values
       const kpiProgress = kpiItems.map(item => {
-        const iid         = String(item._id);
-        const actualVal   = actuals[iid] ?? null;
-        const selfVal     = assessment?.items?.find(i => String(i.kpi_item_id) === iid)?.self_value ?? null;
-        const displayVal  = actualVal !== null ? actualVal : selfVal;
-        const pct         = displayVal !== null
+        const iid = String(item._id);
+        const actualVal = actuals[iid] ?? null;
+        const selfVal = assessment?.items?.find(i => String(i.kpi_item_id) === iid)?.self_value ?? null;
+        const displayVal = actualVal !== null ? actualVal : selfVal;
+        const pct = displayVal !== null
           ? Math.min(Math.round((displayVal / item.target) * 100), 100)
           : 0;
         return {
-          kpi_item_id : iid,
-          kpi_name    : item.kpi_name,
-          target      : item.target,
-          unit        : item.unit,
-          weight      : item.weight,
-          frequency   : item.frequency,
+          kpi_item_id: iid,
+          kpi_name: item.kpi_name,
+          target: item.target,
+          unit: item.unit,
+          weight: item.weight,
+          frequency: item.frequency,
           actual_value: displayVal,
-          self_value  : selfVal,
+          self_value: selfVal,
           pct,
         };
       });
@@ -97,72 +91,72 @@ router.get('/', auth, hrOnly, async (req, res) => {
       const okrScore = review
         ? review.final_score
         : calcScore(kpiProgress.map(k => ({
-            actual_value: k.actual_value || 0,
-            target      : k.target,
-            weight      : k.weight,
-          })));
+          actual_value: k.actual_value || 0,
+          target: k.target,
+          weight: k.weight,
+        })));
 
       // Determine OKR status
       let okrStatus = 'not_started';
-      if (review)                       okrStatus = 'finalized';
-      else if (assessment)              okrStatus = 'self_submitted';
+      if (review) okrStatus = 'finalized';
+      else if (assessment) okrStatus = 'self_submitted';
       else if (Object.keys(actuals).length > 0) okrStatus = 'in_progress';
-      else if (assign.status === 'active')      okrStatus = 'assigned';
+      else if (assign.status === 'active') okrStatus = 'assigned';
 
       return {
-        assignment_id   : aid,
+        assignment_id: aid,
         assignment_status: assign.status,
-        period          : assign.period,
-        period_type     : assign.period_type,
-        assigned_on     : assign.createdAt,
+        period: assign.period,
+        period_type: assign.period_type,
+        assigned_on: assign.createdAt,
 
         employee: {
-          id         : assign.employee_id?._id,
-          name       : assign.employee_id?.name       || 'Unknown',
-          email      : assign.employee_id?.email      || '',
-          department : assign.employee_id?.department || '—',
-          designation: assign.employee_id?.designation|| '—',
+          id: assign.employee_id?._id,
+          name: assign.employee_id?.name || 'Unknown',
+          email: assign.employee_id?.email || '',
+          department: assign.employee_id?.department || '—',
+          designation: assign.employee_id?.designation || '—',
         },
 
         template: {
-          name      : assign.template_id?.template_name || '—',
-          role      : assign.template_id?.role          || '—',
-          department: assign.template_id?.department    || '—',
+          name: assign.template_id?.template_name || '—',
+          role: assign.template_id?.role || '—',
+          department: assign.template_id?.department || '—',
         },
 
-        kpi_progress : kpiProgress,
-        kpi_count    : kpiItems.length,
-        targets_met  : kpiProgress.filter(k => k.pct >= 100).length,
+        kpi_progress: kpiProgress,
+        kpi_count: kpiItems.length,
+        targets_met: kpiProgress.filter(k => k.pct >= 100).length,
 
-        okr_score  : okrScore,
-        okr_rating : getRating(okrScore),
-        okr_status : okrStatus,
+        okr_score: okrScore,
+        okr_rating: classifyWith(okrScore, levels).label,
+        okr_status: okrStatus,
 
         self_assessment: assessment ? {
-          id          : assessment._id,
+          id: assessment._id,
           submitted_at: assessment.createdAt,
-          comment     : assessment.overall_comment,
+          comment: assessment.overall_comment,
         } : null,
 
         review: review ? {
-          id          : review._id,
-          final_score : review.final_score,
-          rating      : review.rating,
-          hr_comment  : review.hr_comment,
-          reviewed_at : review.createdAt,
+          id: review._id,
+          final_score: review.final_score,
+          rating: review.rating,
+          hr_comment: review.hr_comment,
+          reviewed_at: review.createdAt,
         } : null,
       };
     });
 
     // 6. Summary stats
-    const total       = rows.length;
-    const finalized   = rows.filter(r => r.okr_status === 'finalized').length;
-    const submitted   = rows.filter(r => r.okr_status === 'self_submitted').length;
-    const inProgress  = rows.filter(r => r.okr_status === 'in_progress').length;
-    const assigned    = rows.filter(r => r.okr_status === 'assigned').length;
+    const total = rows.length;
+    const finalized = rows.filter(r => r.okr_status === 'finalized').length;
+    const submitted = rows.filter(r => r.okr_status === 'self_submitted').length;
+    const inProgress = rows.filter(r => r.okr_status === 'in_progress').length;
+    const assigned = rows.filter(r => r.okr_status === 'assigned').length;
 
-    const scoredRows  = rows.filter(r => r.okr_status === 'finalized');
-    const avgScore    = scoredRows.length
+    const scoredRows = rows.filter(r => r.okr_status === 'finalized');
+    const avgScore = scoredRows.length
       ? Math.round(scoredRows.reduce((s, r) => s + r.okr_score, 0) / scoredRows.length)
       : 0;
 
