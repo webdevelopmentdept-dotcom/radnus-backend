@@ -108,7 +108,12 @@ router.get('/my', auth, async (req, res) => {
     const list = await Pip.find({ employee_id: req.user.id, status: { $in: EMP_VISIBLE } })
       .sort({ createdAt: -1 }).select('-hr_checks -history -trigger_key -recommended_by_name -admin_remark -approved_by_name').lean();
     const cfg = await getPipConfig();
-    res.json({ success: true, data: list.map((p) => ({ ...p, review_days: cfg.review_days })) });
+    const rules = {
+      trigger_below_pct: cfg.trigger_below_pct, trigger_consecutive_months: cfg.trigger_consecutive_months,
+      critical_below_pct: cfg.critical_below_pct, duration_days: cfg.duration_days,
+      review_days: cfg.review_days, target_pct: cfg.target_pct, extension_days: cfg.extension_days,
+    };
+    res.json({ success: true, data: list.map((p) => ({ ...p, review_days: cfg.review_days })), rules });
   } catch (e) { fail(res, 500, e.message); }
 });
 
