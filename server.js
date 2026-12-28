@@ -249,6 +249,7 @@ app.use('/api/self-assessment', selfAssessmentRoutes);
 app.use('/api/performance-reviews', performanceReviewRoutes);
 app.use('/api/kpi-classification', require('./routes/kpiClassification'));
 app.use('/api/pip', require('./routes/pipRoutes'));
+app.use('/api/achievers', require('./routes/achieversRoutes'));
 app.use('/api/daily-logs', dailyLogRoutes);
 app.use("/api/hr/settings", require("./routes/hrSettingsRoutes"));
 app.use("/api", require("./routes/hrSettingsRoutes"));
@@ -297,5 +298,6 @@ app.listen(PORT, () => {
   require("./jobs/workJobs").start();
   require("./jobs/tlIncentiveJob").start();
   // require("./jobs/pipJob").start();
+   require("./jobs/achieversJob").start();
   require("./jobs/complaintJobs").start();
 });
