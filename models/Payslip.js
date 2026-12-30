@@ -72,7 +72,10 @@ const payslipSchema = new mongoose.Schema({
     reason:     { type: String, default: "" },
   }],
 
-  net_pay: { type: Number, default: 0 },
+    net_pay: { type: Number, default: 0 },
+
+  edited_by: { type: String, default: "" },
+  edited_at: { type: Date },
 
   status: {
     type: String,
