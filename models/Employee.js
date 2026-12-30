@@ -86,12 +86,13 @@ const employeeSchema = new mongoose.Schema({
   isLoanProcessHead: { type: Boolean, default: false },
   loanProcessReportAccess: { type: Boolean, default: false },
   canApproveLoanIncentive: { type: Boolean, default: false },
+  canViewSalaryStatement: { type: Boolean, default: false }, // Salary Statement - Account person
   canManageLoanFollowup: { type: Boolean, default: false },
   canManageAdmission: { type: Boolean, default: false },
   admissionReportAccess: { type: Boolean, default: false },
   canManageSales: { type: Boolean, default: false },
   salesReportAccess: { type: Boolean, default: false },
-   canManageDistributor: { type: Boolean, default: false },
+  canManageDistributor: { type: Boolean, default: false },
   distributorReportAccess: { type: Boolean, default: false },
 
   remarks: {
