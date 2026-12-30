@@ -88,24 +88,13 @@ router.post("/login", async (req, res) => {
   const hrEmail = process.env.HR_EMAIL;
   const hrHash = process.env.HR_HASH_PASSWORD;
 
-  const empEmail = process.env.EMP_LOGIN_EMAIL;
-  const empHash = process.env.EMP_LOGIN_PASSWORD;
+  // const empEmail = process.env.EMP_LOGIN_EMAIL;
+  // const empHash = process.env.EMP_LOGIN_PASSWORD;
 
   // ✅ HR Login Check
   if (email === hrEmail) {
     const match = await bcrypt.compare(password, hrHash);
-    // if (match) {
-    //   return res.json({
-    //     success: true,
-    //     msg: "HR login successful",
-    //     role: "hr",
-    //     hr: {
-    //       _id: "hr_admin_001",
-    //       email: hrEmail,
-    //       role: "hr"
-    //     }
-    //   });
-    // }
+  
     if (match) {
   const token = jwt.sign(
     { id: "hr_admin_001", role: "hr", email: hrEmail },
@@ -128,22 +117,22 @@ router.post("/login", async (req, res) => {
   }
 
   // ✅ Employee Login Check
-  if (email === empEmail) {
-    const match = await bcrypt.compare(password, empHash);
-    if (match) {
-      return res.json({
-        success: true,
-        msg: "Employee login successful",
-        role: "employee",
-        hr: {
-          _id: "emp_001",
-          email: empEmail,
-          role: "employee"
-        }
-      });
-    }
-    return res.status(401).json({ success: false, msg: "Invalid password" });
-  }
+  // if (email === empEmail) {
+  //   const match = await bcrypt.compare(password, empHash);
+  //   if (match) {
+  //     return res.json({
+  //       success: true,
+  //       msg: "Employee login successful",
+  //       role: "employee",
+  //       hr: {
+  //         _id: "emp_001",
+  //         email: empEmail,
+  //         role: "employee"
+  //       }
+  //     });
+  //   }
+  //   return res.status(401).json({ success: false, msg: "Invalid password" });
+  // }
 
   return res.status(401).json({ success: false, msg: "Invalid credentials" });
 });

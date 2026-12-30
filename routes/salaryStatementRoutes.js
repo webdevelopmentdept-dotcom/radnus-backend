@@ -15,6 +15,8 @@ const hr = [auth, (req, res, next) =>
 
 const actor = (req) => req.actor?.name || "HR";
 
+const stillWorking = { exitType: { $nin: ["relieved", "fired"] }, accessDeactivated: { $ne: true } };
+
 const wrap = (fn) => async (req, res) => {
   try { await fn(req, res); }
   catch (err) { res.status(500).json({ success: false, message: err.message }); }
@@ -58,13 +60,13 @@ router.post("/upload", hr, upload.single("file"), wrap(async (req, res) => {
 
 // ── Account person list / select ──
 router.get("/account-employees", hr, wrap(async (req, res) => {
-  const data = await Employee.find({ department: { $regex: "account", $options: "i" } })
+  const data = await Employee.find({ department: { $regex: "account", $options: "i" }, ...stillWorking })
     .select("name email department canViewSalaryStatement").sort({ name: 1 });
   res.json({ success: true, data });
 }));
 
 router.patch("/account-access/:id", hr, wrap(async (req, res) => {
-  const employee = await Employee.findById(req.params.id);
+  const employee = await Employee.findOne({ _id: req.params.id, ...stillWorking });
   if (!employee) return fail(res, 404, "Employee not found");
   const enabled = !!req.body.enabled;
   if (enabled) await Employee.updateMany({}, { canViewSalaryStatement: false });
@@ -127,7 +129,7 @@ router.put("/rows/:rowId", hr, wrap(async (req, res) => {
 // ── Approve: { scope: "all" | "department" | "row", department, rowId } ──
 router.post("/:id/approve", hr, wrap(async (req, res) => {
   const { scope, department, rowId } = req.body;
-  if (!(await Employee.exists({ canViewSalaryStatement: true }))) {
+  if (!(await Employee.exists({ canViewSalaryStatement: true, ...stillWorking }))) {
     return fail(res, 400, "Please select an Account person first");
   }
 

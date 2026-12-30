@@ -10,6 +10,8 @@ const LeaveRequest   = require("../models/LeaveRequest");
 const HrLeaveType    = require("../models/HrLeaveType");
 const HrHoliday      = require("../models/HrHoliday");
 const HrShiftSettings = require("../models/HrShiftSettings");
+const Employee = require("../models/Employee");
+const { computeFromPunches } = require("../controllers/attendanceController");
 
 const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -109,8 +111,13 @@ async function computeAttendanceSummary(employeeId, month, year, range = {}) {
   });
 
   const attendanceByDate = {};
-  records.forEach((r) => { attendanceByDate[r.date] = r; });
+    records.forEach((r) => { attendanceByDate[r.date] = r; });
 
+  const emp = await Employee.findById(employeeId).select("shift").lean();
+  const toShiftMins = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+  const hasShift = emp?.shift?.start && emp?.shift?.end;
+  const startMins = hasShift ? toShiftMins(emp.shift.start) : undefined;
+  const endMins = hasShift ? toShiftMins(emp.shift.end) : undefined;
   let present_days = 0, half_days = 0, paid_leave_days = 0, unpaid_leave_days = 0,
       absent_days = 0, holiday_days = 0, weekend_days = 0, overtime_minutes = 0;
 
@@ -120,7 +127,13 @@ async function computeAttendanceSummary(employeeId, month, year, range = {}) {
 
     if (rec) {
       overtime_minutes += rec.overtime_minutes || 0;
-      switch (rec.status) {
+            let status = rec.status;
+      if ((status === "present" || status === "late") && rec.punches?.length) {
+        const sorted = [...rec.punches].sort((a, b) => new Date(a.time) - new Date(b.time));
+        const computed = computeFromPunches(sorted, startMins, endMins, rec.permission || null, dateStr);
+        if (computed.status === "half_day") status = "half_day";
+      }
+      switch (status) {
         case "present":
         case "late":
           present_days += 1;

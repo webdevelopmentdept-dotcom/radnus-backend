@@ -1,11 +1,11 @@
 // controllers/payrollController.js
 const mongoose = require("mongoose");
-const Payroll  = require("../models/Payroll");
-const Payslip  = require("../models/Payslip");
+const Payroll = require("../models/Payroll");
+const Payslip = require("../models/Payslip");
 const Employee = require("../models/Employee");
 const EmploymentDetails = require("../models/EmploymentDetails");
 const { computeAttendanceSummary, computeSalaryBreakdown, getTotalDaysInMonth } = require("../helpers/payrollCalculator");
-const Advance  = require("../models/Advance");   
+const Advance = require("../models/Advance");
 
 const { createNotification } = require("../helpers/notificationHelper");
 
@@ -59,7 +59,7 @@ exports.generatePayroll = async (req, res) => {
         empDetails.salary, attendanceSummary, statutory_rates || {}
       );
 
-    // Full fixed monthly salary (before any LOP/attendance reduction)
+      // Full fixed monthly salary (before any LOP/attendance reduction)
       const grossSalaryMonthly = empDetails.salary?.gross_salary || 0;
       // LOP amount = absent days × per-day rate — this is a deduction, separate from earnings.gross_earnings
       const lopAmount = Math.round((attendanceSummary.lop_days || 0) * perDayRate * 100) / 100;
@@ -81,7 +81,7 @@ exports.generatePayroll = async (req, res) => {
         deductions.total_deductions = Math.round((deductions.total_deductions + advanceDeduction) * 100) / 100;
       }
 
-     const advanceRecoveries = advancesToRecover.map((a) => ({
+      const advanceRecoveries = advancesToRecover.map((a) => ({
         advance_id: a._id,
         amount: a.amount,
         reason: a.reason,
@@ -140,7 +140,7 @@ exports.generatePayroll = async (req, res) => {
         { upsert: true, new: true }
       );
 
-        totalGross += grossSalaryMonthly;
+      totalGross += grossSalaryMonthly;
       totalDeductions += lopAmount + deductions.total_deductions;
       totalNet += netPayAfterAdvance;
       count += 1;
@@ -224,7 +224,7 @@ exports.approvePayroll = async (req, res) => {
       return res.status(400).json({ success: false, message: `Already ${run.status}` });
     }
 
-   run.status = "approved";
+    run.status = "approved";
     run.approved_by = req.actor?.name || approved_by || "";
     run.approved_at = new Date();
     await run.save();
@@ -235,12 +235,12 @@ exports.approvePayroll = async (req, res) => {
     const approvedPayslips = await Payslip.find({ payroll_run_id: run._id })
       .select("employee_id employee_name net_pay").lean();
     await Promise.all(approvedPayslips.map((p) => createNotification({
-      recipient_id:   String(p.employee_id),
+      recipient_id: String(p.employee_id),
       recipient_role: "employee",
-      type:           "salary",
-      title:          "Payslip Approved ✅",
-      message:        `Your payslip for ${MONTH_NAMES[run.month]} ${run.year} has been approved. Net Pay: ₹${Number(p.net_pay || 0).toLocaleString("en-IN")}.`,
-      link:           "/employee/my-payslips",
+      type: "salary",
+      title: "Payslip Approved ✅",
+      message: `Your payslip for ${MONTH_NAMES[run.month]} ${run.year} has been approved. Net Pay: ₹${Number(p.net_pay || 0).toLocaleString("en-IN")}.`,
+      link: "/employee/my-payslips",
     })));
 
     // Lock in any advances that were recovered via this run
@@ -272,7 +272,7 @@ exports.markAsPaid = async (req, res) => {
     if (run.status !== "approved") {
       return res.status(400).json({ success: false, message: "Approve the payroll before marking as paid" });
     }
-run.status = "paid";
+    run.status = "paid";
     run.paid_at = new Date();
     await run.save();
 
@@ -285,12 +285,12 @@ run.status = "paid";
     const paidPayslips = await Payslip.find({ payroll_run_id: run._id })
       .select("employee_id employee_name net_pay").lean();
     await Promise.all(paidPayslips.map((p) => createNotification({
-      recipient_id:   String(p.employee_id),
+      recipient_id: String(p.employee_id),
       recipient_role: "employee",
-      type:           "salary",
-      title:          "Salary Paid 💰",
-      message:        `Your salary of ₹${Number(p.net_pay || 0).toLocaleString("en-IN")} for ${MONTH_NAMES[run.month]} ${run.year} has been paid.`,
-      link:           "/employee/my-payslips",
+      type: "salary",
+      title: "Salary Paid 💰",
+      message: `Your salary of ₹${Number(p.net_pay || 0).toLocaleString("en-IN")} for ${MONTH_NAMES[run.month]} ${run.year} has been paid.`,
+      link: "/employee/my-payslips",
     })));
 
     res.json({ success: true, message: "Payroll marked as paid", data: run });
@@ -332,7 +332,7 @@ exports.markPayslipAsPaid = async (req, res) => {
     if (payslip.status === "paid") {
       return res.status(400).json({ success: false, message: "This payslip is already marked as paid" });
     }
-    
+
     payslip.status = "paid";
     payslip.payment_date = new Date();
     if (payment_ref) payslip.payment_ref = payment_ref;
@@ -340,16 +340,16 @@ exports.markPayslipAsPaid = async (req, res) => {
 
     // ── Notify the employee that their salary has been paid ────────
     await createNotification({
-      recipient_id:   String(payslip.employee_id),
+      recipient_id: String(payslip.employee_id),
       recipient_role: "employee",
-      type:           "salary",
-      title:          "Salary Paid 💰",
-      message:        `Your salary of ₹${Number(payslip.net_pay || 0).toLocaleString("en-IN")} for ${MONTH_NAMES[payslip.month]} ${payslip.year} has been paid.`,
-      link:           "/employee/my-payslips",
+      type: "salary",
+      title: "Salary Paid 💰",
+      message: `Your salary of ₹${Number(payslip.net_pay || 0).toLocaleString("en-IN")} for ${MONTH_NAMES[payslip.month]} ${payslip.year} has been paid.`,
+      link: "/employee/my-payslips",
     });
 
     const run = await Payroll.findById(payslip.payroll_run_id);
-   
+
     if (run && run.status !== "paid") {
       const unpaidCount = await Payslip.countDocuments({
         payroll_run_id: run._id,
@@ -406,6 +406,8 @@ exports.setOtherDeduction = async (req, res) => {
     };
     payslip.deductions.total_deductions = Math.round(((payslip.deductions.total_deductions || 0) + diff) * 100) / 100;
     payslip.net_pay = Math.round(((payslip.net_pay || 0) - diff) * 100) / 100;
+    payslip.edited_by = req.actor?.name || "HR";
+    payslip.edited_at = new Date();
     await payslip.save();
 
     // Keep the parent payroll run's totals in sync
@@ -462,7 +464,7 @@ exports.updatePayslip = async (req, res) => {
       payslip.other_deduction = {
         amount: Number(other_deduction.amount) || 0,
         reason: other_deduction.reason || "",
-       added_by: req.actor?.name || edited_by || "",
+        added_by: req.actor?.name || edited_by || "",
         added_at: new Date(),
       };
     }
@@ -509,10 +511,23 @@ exports.updatePayslip = async (req, res) => {
     const halfDayAmount = (payslip.half_days || 0) * (payslip.per_day_rate || 0) * 0.5;
 
     payslip.net_pay = Math.round(
-      (payslip.earnings.gross_earnings - payslip.deductions.total_deductions - lopAmount - halfDayAmount) * 100
+      (payslip.earnings.gross_earnings - payslip.deductions.total_deductions) * 100
     ) / 100;
 
+    payslip.edited_by = req.actor?.name || "HR";
+       payslip.edited_at = new Date();
+
     await payslip.save();
+
+    const run = await Payroll.findById(payslip.payroll_run_id);
+    if (run) {
+      const all = await Payslip.find({ payroll_run_id: run._id });
+      const round = (n) => Math.round(n * 100) / 100;
+      run.total_deductions = round(all.reduce((sum, s) =>
+        sum + round((s.lop_days || 0) * (s.per_day_rate || 0)) + (s.deductions?.total_deductions || 0), 0));
+      run.total_net_pay = round(all.reduce((sum, s) => sum + (s.net_pay || 0), 0));
+      await run.save();
+    }
     res.json({ success: true, data: payslip });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -636,6 +651,9 @@ exports.updatePayslip = async (req, res) => {
     payslip.net_pay = Math.round(
       (payslip.earnings.gross_earnings - payslip.deductions.total_deductions) * 100
     ) / 100;
+
+    payslip.edited_by = req.actor?.name || "HR";
+    payslip.edited_at = new Date();
 
     await payslip.save();
     res.json({ success: true, data: payslip });
