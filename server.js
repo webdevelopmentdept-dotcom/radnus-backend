@@ -219,6 +219,7 @@ app.use("/api/policy-quiz", policyQuizRoutes);
 app.use('/api/announcements', announcementsRouter);
 app.use("/api/department-scoreboard", require("./routes/departmentScoreboardRoutes"));
 app.use("/api/payroll", require("./routes/payrollRoutes"));
+app.use("/api/salary-statement", require("./routes/salaryStatementRoutes"));
 app.use('/api/hr', hrTicketsRoutes);
 app.use("/api/advance", require("./routes/advanceRoutes"));
 app.use("/api/products", productRoutes);
